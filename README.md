@@ -8,6 +8,14 @@
 > does not exist. Source files are never modified, but back up your iPod first (PodBridge has a Backup page for
 > the iPod's metadata) and try new features on a few disposable files.
 
+## Screenshots
+
+Real screenshots from the author's iPod Video 5G with Rockbox.
+
+![Device library with covers and the action bar](docs/screenshots/device-library.png)
+
+![Review of suggested tag fixes: only clearly matching values, tick what to apply](docs/screenshots/tag-review.png)
+
 ## What works today
 
 Legend: **Tested** = confirmed on real hardware by the owner (one iPod) - **Experimental** = implemented, not
@@ -101,3 +109,10 @@ Download `PodBridge-portable.zip` from the Releases page, unzip anywhere (a USB 
 `PodBridgeData` folder next to the program (because `portable.txt` is there); delete that file to use your Windows
 profile instead, and delete the folder to uninstall. To build it yourself: run `build_windows.bat`, or use the
 GitHub Actions workflow `Build Windows portable`. FFmpeg (for CUE splitting) is downloaded from Settings on click.
+
+**Known limitation:** the `.exe` is not code-signed. Windows 11 with *Smart App Control* switched on blocks every
+unsigned program ("could not verify its publisher"), even one you built yourself, and SmartScreen may show a warning
+for downloaded zips (choose "More info" -> "Run anyway"). If that blocks you, run PodBridge from source instead:
+install Python 3.12+, run `install_windows.bat` once, then `start_podbridge.bat` (Python itself is signed, so this
+works with Smart App Control). Files downloaded from the internet carry a "blocked" mark; in PowerShell run
+`Get-ChildItem -Recurse | Unblock-File` inside the unzipped folder first. Code signing is planned.
