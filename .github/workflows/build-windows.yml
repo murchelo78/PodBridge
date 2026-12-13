@@ -1,0 +1,37 @@
+name: Build Windows portable
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev]" pyinstaller
+      - run: python -m pytest -q
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - run: python -m PyInstaller packaging/podbridge.spec --noconfirm --clean
+      - name: Package
+        shell: pwsh
+        run: |
+          Copy-Item LICENSE, README.md, THIRD_PARTY.md dist/PodBridge/
+          "This file makes PodBridge portable: settings, library and backups are kept in the PodBridgeData folder next to PodBridge.exe." | Set-Content dist/PodBridge/portable.txt
+          Compress-Archive -Path dist/PodBridge -DestinationPath dist/PodBridge-portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PodBridge-portable
+          path: dist/PodBridge-portable.zip
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/PodBridge-portable.zip
