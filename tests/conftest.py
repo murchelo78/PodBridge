@@ -12,6 +12,12 @@ def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv("PODBRIDGE_HOME", str(tmp_path / "home"))
 
 
+@pytest.fixture(autouse=True)
+def not_elevated(monkeypatch):
+    """CI runners run as administrator; keep the 'drag and drop blocked' notice out of UI tests."""
+    monkeypatch.setattr("podbridge.ui.main_window._running_elevated", lambda: False)
+
+
 def _make_audio(path: Path, fmt: str, tags: dict[str, str], seconds: float = 0.5) -> Path:
     """Generate a tiny real audio file with FFmpeg (tests are skipped if FFmpeg is absent)."""
     ffmpeg = shutil.which("ffmpeg")
