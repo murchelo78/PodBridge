@@ -1,1 +1,1 @@
-"""Phase 2 - FFprobe inspection, compatibility decisions, FFmpeg conversion. NOT IMPLEMENTED."""
+"""FFmpeg/FFprobe: locating and running them, optional verified download (Windows), CUE parsing and splitting."""

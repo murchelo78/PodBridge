@@ -875,7 +875,7 @@ class Controller(QObject):
                 try:
                     res = cue_split.split_image(
                         device, image, task.token,
-                        lambda f, text, n=n: task.report((n + f) / len(images), f"{image.title}: {text}"),
+                        lambda f, text, n=n, image=image: task.report((n + f) / len(images), f"{image.title}: {text}"),
                         app_paths.backup_dir().parent)
                     result["done"] += 1
                     if delete_original:

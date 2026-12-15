@@ -7,7 +7,6 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QHBoxLayout, QHeaderV
 from podbridge.core import paths as app_paths
 from podbridge.localization.i18n import tr
 from podbridge.playlists import device_playlists as dp
-from podbridge.playlists.m3u import PlaylistEntry
 from podbridge.ui.controller import Controller
 from podbridge.ui.formatting import format_duration
 from podbridge.ui.widgets.basic import fit_button, label

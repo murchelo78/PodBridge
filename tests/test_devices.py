@@ -1,4 +1,3 @@
-from pathlib import Path
 
 from podbridge.device_manager.destinations import Destination, resolve_destination
 from podbridge.device_manager.identify import identify_device, parse_key_values

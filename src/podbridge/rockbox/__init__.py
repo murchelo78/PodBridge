@@ -1,1 +1,2 @@
-"""Phase 2 (transfers) and Phase 6 (manager). NOT IMPLEMENTED beyond detection in device_manager."""
+"""Rockbox tools: device info (read-only) and equalizer presets. Transfers live in transfer_queue,
+detection in device_manager."""

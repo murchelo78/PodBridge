@@ -7,7 +7,6 @@ import logging
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, QEasingCurve, QPropertyAnimation, Qt
-from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QCheckBox, 
     QApplication, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QMessageBox, QVBoxLayout, QListWidget, QListWidgetItem, QMainWindow, QStackedWidget, QWidget,
 )
@@ -245,7 +244,6 @@ class MainWindow(QMainWindow):
             if page is not self.overview and hasattr(page, "apply_tokens"):
                 page.apply_tokens(tokens)
         self.transfer_bar.set_accent(tokens.accent)
-        from PySide6.QtGui import QColor
 
         self.sidebar_delegate.set_colors(tokens.accent, tokens.muted, tokens.border)
         self.sidebar.viewport().update()
