@@ -8,6 +8,16 @@
 > does not exist. Source files are never modified, but back up your iPod first (PodBridge has a Backup page for
 > the iPod's metadata) and try new features on a few disposable files.
 
+## Download (Windows 10/11, no Python needed)
+
+**[Download the latest PodBridge-portable.zip](https://github.com/murchelo78/PodBridge/releases/latest)**
+
+1. Unzip it anywhere (a USB stick works too).
+2. In PowerShell, inside the unzipped folder, run `Get-ChildItem -Recurse | Unblock-File` (removes the Windows "downloaded from the internet" mark).
+3. Run `PodBridge.exe`.
+
+If Windows blocks it (Smart App Control, the exe is not code-signed yet), see *Portable build* below for the run-from-source alternative.
+
 ## Screenshots
 
 Real screenshots from the author's iPod Video 5G with Rockbox.
@@ -15,6 +25,56 @@ Real screenshots from the author's iPod Video 5G with Rockbox.
 ![Device library with covers and the action bar](docs/screenshots/device-library.png)
 
 ![Review of suggested tag fixes: only clearly matching values, tick what to apply](docs/screenshots/tag-review.png)
+
+## More screenshots
+
+**Overview: iPod detection, drag & drop**
+
+![Overview: iPod detection, drag & drop](docs/screenshots/overview.png)
+
+**Songs in the computer library**
+
+![Songs in the computer library](docs/screenshots/songs.png)
+
+**Videos (Experimental)**
+
+![Videos (Experimental)](docs/screenshots/videos.png)
+
+**Sources: find an album in a folder/NAS/plugin and send it to the iPod**
+
+![Sources: find an album in a folder/NAS/plugin and send it to the iPod](docs/screenshots/sources.png)
+
+**Rockbox equalizer (Experimental)**
+
+![Rockbox equalizer (Experimental)](docs/screenshots/equalizer.png)
+
+**Listening statistics from the Rockbox playback log**
+
+![Listening statistics from the Rockbox playback log](docs/screenshots/listening-statistics.png)
+
+**PodBridge Wrapped**
+
+![PodBridge Wrapped](docs/screenshots/wrapped.png)
+
+**Settings: language, accent colour, ReplayGain, playlists**
+
+![Settings: language, accent colour, ReplayGain, playlists](docs/screenshots/settings.png)
+
+**Device library: artists with covers**
+
+![Device library: artists with covers](docs/screenshots/device-library-artists.png)
+
+**Device library: songs and action bar**
+
+![Device library: songs and action bar](docs/screenshots/device-library-songs.png)
+
+**Apple database (read-only, Experimental)**
+
+![Apple database (read-only, Experimental)](docs/screenshots/apple-database.png)
+
+**Diagnostics: read-only health check**
+
+![Diagnostics: read-only health check](docs/screenshots/diagnostics.png)
 
 ## What works today
 
@@ -72,6 +132,33 @@ python -m podbridge scan ~/Music    # read-only scan summary (JSON)
 ```
 
 Tests: see `TESTING.md`.
+
+## How PodBridge differs from other tools
+
+PodBridge is a young project written by one person for his own iPod, so it does not replace a mature library
+manager. This is an honest, short comparison (as far as the author knows; check each project's own documentation):
+
+- **MusicBee / MediaMonkey:** full-featured music players and library managers for Windows, with far more features,
+  plugins and polish than PodBridge. If you only need to manage a big library on your PC, use them.
+- **MusicBrainz Picard:** a dedicated tagger. PodBridge's tag review is much smaller; it only suggests values that
+  clearly match and never applies anything without your tick.
+- **Rockbox Utility:** installs and updates Rockbox itself. PodBridge does not install Rockbox; it manages the music
+  and data on an iPod that already runs it.
+
+What PodBridge focuses on: the iPod as the main target, verified copies (SHA-256, never overwrites), tags/covers/
+ReplayGain written only into the iPod copy, CUE+FLAC splitting on the way to the iPod, a read-only Diagnostics check,
+metadata Backup/restore, repairing playlists, and Listening Statistics / Wrapped from the Rockbox playback log.
+
+## Known limitations
+
+- Tested on **one** iPod (Video 5G, Rockbox 4.0, Windows 11). Other models are not claimed to work.
+- **Writing to the Apple firmware database (iTunesDB) is not implemented (Planned).** Tracks copied by PodBridge are
+  meant for Rockbox; if you use the original Apple firmware or a custom firmware that reads iTunesDB, they may not
+  appear. The Apple database view is read-only and Experimental.
+- Artwork for Rockbox's album view (PictureFlow) is not resized/placed automatically yet (Planned).
+- ReplayGain is written when copying to the iPod; computing it into the files in your PC library is not done.
+- The `.exe` is not code-signed (see *Portable build*).
+- Windows only for now; Linux/macOS are development-only.
 
 ## Safety rules (enforced by design)
 
