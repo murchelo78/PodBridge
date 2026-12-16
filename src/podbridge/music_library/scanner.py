@@ -390,6 +390,14 @@ def scan_paths(
                 yield from _walk(path, cancel)
             elif path.is_file():
                 yield path
+                if path.suffix.lower() in AUDIO_EXTENSIONS:
+                    # A single image file dropped on its own: its CUE sheet lies next to it.
+                    try:
+                        siblings = sorted(c for c in path.parent.iterdir()
+                                          if c.is_file() and c.suffix.lower() == ".cue")
+                    except OSError:
+                        siblings = []
+                    yield from siblings
             else:
                 result.errors.append(ScanError(path, "path does not exist"))
 

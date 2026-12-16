@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections import defaultdict
+import re
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSize, QSortFilterProxyModel, Qt, QTimer
@@ -9,7 +10,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayou
                                QCheckBox, QDialogButtonBox, QListView, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSplitter,
                                QStackedWidget, QTableView, QVBoxLayout, QWidget)
 
-from podbridge.apple_firmware.itunesdb import AppleTrack
+from podbridge.apple_firmware import dbplaylist
+from podbridge.apple_firmware.itunesdb import AppleDB, AppleTrack
 from podbridge.device_manager.cleanup import find_duplicates
 from podbridge.device_manager.albums import album_artist, album_dir, find_cover
 from podbridge.device_manager.library import DeviceTrack
@@ -271,12 +273,16 @@ class DeviceLibraryPage(QWidget):
         self.cue_btn.clicked.connect(self._split_cue)
         self.delete_btn = QPushButton(tr("cleanup.delete_selected"))
         self.delete_btn.clicked.connect(self._delete_selected)
-        for b in (self.add_btn, self.tags_btn, self.dupes_btn, self.cue_btn, self.delete_btn):
+        self.manage_btn = QPushButton(tr("apple_pl.manage"))
+        self.manage_btn.clicked.connect(self._manage_apple_playlists)
+        self.manage_btn.setVisible(False)
+        for b in (self.add_btn, self.tags_btn, self.dupes_btn, self.cue_btn, self.delete_btn, self.manage_btn):
             fit_button(b)
         foot.addWidget(self.tags_btn)
         foot.addWidget(self.dupes_btn)
         foot.addWidget(self.cue_btn)
         foot.addWidget(self.delete_btn)
+        foot.addWidget(self.manage_btn)
         foot.addStretch()
         layout.addLayout(foot)
 
@@ -503,7 +509,11 @@ class DeviceLibraryPage(QWidget):
             self._reload_apple(device)
             return
         self.proxy.setSourceModel(self.model)
+        self.manage_btn.setVisible(False)
+        for b in (self.tags_btn, self.dupes_btn, self.cue_btn):
+            b.setVisible(True)
         self.view_note.setText("")
+        self.delete_btn.setToolTip("")
         tracks = self.controller.device_tracks(device.uid) if device else None
         self.model.set_rows(tracks or [])
         if device is None:
@@ -522,6 +532,8 @@ class DeviceLibraryPage(QWidget):
 
     def _reload_apple(self, device) -> None:
         self.proxy.setSourceModel(self.apple_model)
+        for b in (self.tags_btn, self.dupes_btn, self.cue_btn):  # these work on Rockbox files, not on the Apple database
+            b.setVisible(False)
         self.add_btn.setEnabled(False)
         self.dupes_btn.setEnabled(False)
         self.cue_btn.setEnabled(False)
@@ -544,6 +556,13 @@ class DeviceLibraryPage(QWidget):
         else:
             self.apple_model.set_rows(db.tracks, device.mount_point)
             self.status.setText(tr("apple_db.count", tracks=len(db.tracks), playlists=len(db.playlists)))
+            problem = self.controller.apple_db_problem(device)
+            self.delete_btn.setEnabled(problem is None)
+            self.delete_btn.setToolTip("" if problem is None else tr("apple_db.delete_locked", error=problem))
+            for b in (self.add_btn, self.manage_btn):
+                b.setEnabled(problem is None)
+                b.setToolTip("" if problem is None else tr("apple_db.delete_locked", error=problem))
+            self.manage_btn.setVisible(True)
 
     # ---- add to playlist
     def choose_playlist(self, existing: list[str]) -> str | None:
@@ -558,7 +577,89 @@ class DeviceLibraryPage(QWidget):
             return name.strip() if ok and name.strip() else None
         return item
 
+    def _editable_apple_playlists(self, device) -> dict[str, object]:
+        """Label -> playlist for the ordinary playlists of the iPod database (labels are unique)."""
+        out: dict[str, object] = {}
+        for p in self.controller.apple_playlists(device):
+            if not p.editable:
+                continue
+            label, n = f"{p.name} ({len(p.track_ids)})", 2
+            while label in out:
+                label = f"{p.name} ({len(p.track_ids)}) #{n}"
+                n += 1
+            out[label] = p
+        return out
+
+    def pick_apple_playlist(self, labels: list[str]) -> str | None:
+        """Pick one playlist. Overridable in tests."""
+        item, ok = QInputDialog.getItem(self, tr("apple_pl.manage"), tr("apple_pl.pick"), labels, 0, False)
+        return item if ok else None
+
+    def pick_apple_action(self) -> str | None:
+        """'rename' or 'delete'. Overridable in tests."""
+        names = {tr("apple_pl.rename"): "rename", tr("apple_pl.delete"): "delete"}
+        item, ok = QInputDialog.getItem(self, tr("apple_pl.manage"), tr("apple_pl.action"), list(names), 0, False)
+        return names[item] if ok else None
+
+    def ask_playlist_name(self, current: str) -> str | None:
+        """Overridable in tests."""
+        name, ok = QInputDialog.getText(self, tr("apple_pl.rename"), tr("apple_pl.new_name"), text=current)
+        return name.strip() if ok and name.strip() else None
+
+    def _add_to_apple_playlist(self) -> None:
+        device = self.controller.active_device()
+        picked = self.selected_apple_tracks()
+        if device is None or not picked:
+            self.controller.message.emit(tr("device_library.select_first"))
+            return
+        existing = self._editable_apple_playlists(device)
+        label = self.choose_playlist(list(existing))
+        if not label:
+            return
+        ids = [t.id for t in picked]
+        target = existing.get(label)
+        if target is None:  # a new name
+            name = label
+            self.controller.edit_apple_playlists(
+                lambda root: dbplaylist.create_playlist(root, name, ids),
+                tr("apple_pl.done_create", name=name, count=len(ids)))
+            return
+        fresh = [i for i in ids if i not in set(target.track_ids)]
+        if not fresh:
+            self.controller.message.emit(tr("apple_pl.already"))
+            return
+        pid, full = target.pid, [*target.track_ids, *fresh]
+        self.controller.edit_apple_playlists(
+            lambda root: dbplaylist.set_playlist_tracks(root, pid, full),
+            tr("apple_pl.done_add", name=target.name, count=len(fresh)))
+
+    def _manage_apple_playlists(self) -> None:
+        device = self.controller.active_device()
+        if device is None:
+            return
+        existing = self._editable_apple_playlists(device)
+        if not existing:
+            self.controller.message.emit(tr("apple_pl.none"))
+            return
+        label = self.pick_apple_playlist(list(existing))
+        target = existing.get(label) if label else None
+        action = self.pick_apple_action() if target is not None else None
+        if target is None or action is None:
+            return
+        pid = target.pid
+        if action == "rename":
+            name = self.ask_playlist_name(target.name)
+            if name:
+                self.controller.edit_apple_playlists(lambda root: dbplaylist.rename_playlist(root, pid, name),
+                                                     tr("apple_pl.done_rename", name=name))
+        elif self.confirm(tr("apple_pl.confirm_delete", name=target.name)):
+            self.controller.edit_apple_playlists(lambda root: dbplaylist.delete_playlist(root, pid),
+                                                 tr("apple_pl.done_delete", name=target.name))
+
     def _add_to_playlist(self) -> None:
+        if self._view == "apple":
+            self._add_to_apple_playlist()
+            return
         device = self.controller.active_device()
         chosen = self.selected_tracks()
         if device is None or not chosen:
@@ -598,7 +699,19 @@ class DeviceLibraryPage(QWidget):
             self.controller.delete_device_files([t.rel for t in extras],
                                                 {e.rel: g.keep.rel for g in groups for e in g.extras})
 
+    def selected_apple_tracks(self) -> list:
+        rows = sorted({self.proxy.mapToSource(i).row() for i in self.table.selectionModel().selectedRows()})
+        return [self.apple_model.rows[r] for r in rows]
+
     def _delete_selected(self) -> None:
+        if self._view == "apple":
+            picked = self.selected_apple_tracks()
+            if not picked:
+                self.controller.message.emit(tr("device_library.select_first"))
+                return
+            if self.confirm(tr("apple_db.confirm_delete", count=len(picked))):
+                self.controller.delete_apple_tracks([t.id for t in picked])
+            return
         chosen = self.selected_tracks()
         if not chosen:
             self.controller.message.emit(tr("device_library.select_first"))

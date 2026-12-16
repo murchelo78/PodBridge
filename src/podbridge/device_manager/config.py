@@ -37,6 +37,17 @@ class DeviceConfigStore:
         self.update(device.uid, music_root=rel)
         return rel
 
+    # ---- where music goes ("rockbox" | "apple" | "both"; absent = ask every time)
+    def destination(self, uid: str):
+        from podbridge.device_manager.destinations import Destination
+        try:
+            return Destination(self.get(uid).get("destination"))
+        except ValueError:
+            return None
+
+    def set_destination(self, uid: str, destination) -> None:
+        self.update(uid, destination=destination.value if destination is not None else None)
+
     # ---- manual model
     def apply_overrides(self, info: DeviceInfo) -> DeviceInfo:
         """Fill in the model from the user's choice only when the device itself gave none."""

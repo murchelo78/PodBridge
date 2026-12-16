@@ -7,6 +7,7 @@ import logging
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, QEasingCurve, QPropertyAnimation, Qt
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QCheckBox, 
     QApplication, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QMessageBox, QVBoxLayout, QListWidget, QListWidgetItem, QMainWindow, QStackedWidget, QWidget,
 )
@@ -24,6 +25,7 @@ from podbridge.ui.pages.overview import OverviewPage
 from podbridge.ui.pages.settings_page import SettingsPage
 from podbridge.ui.pages.stats_page import StatsPage
 from podbridge.ui.pages.sources_page import SourcesPage
+from podbridge.ui.pages.photos_page import PhotosPage
 from podbridge.ui.pages.videos_page import VideosPage
 from podbridge.ui.pages.artwork_page import ArtworkPage
 from podbridge.ui.pages.backup_page import BackupPage
@@ -38,7 +40,7 @@ from podbridge.ui.widgets.transferbar import TransferBar
 # (nav key, phase in which the page becomes real). None = implemented in this version.
 _SECTIONS: list[tuple[str, list[tuple[str, str | None]]]] = [
     ("nav.library", [("nav.overview", None), ("nav.songs", None), ("nav.albums", None),
-                     ("nav.artists", None), ("nav.videos", None), ("nav.sources", None),
+                     ("nav.artists", None), ("nav.videos", None), ("nav.photos", None), ("nav.sources", None),
                      ("nav.playlists", None)]),
     ("nav.devices", [("nav.connected_ipods", None), ("nav.device_library", None)]),
     ("nav.tools", [("nav.equalizer", None), ("nav.smart_artwork", None),
@@ -121,6 +123,7 @@ class MainWindow(QMainWindow):
             "nav.device_library": lambda: DeviceLibraryPage(controller),
             "nav.playlists": lambda: PlaylistsPage(controller),
             "nav.videos": lambda: VideosPage(controller),
+            "nav.photos": lambda: PhotosPage(controller),
             "nav.sources": lambda: SourcesPage(controller),
             "nav.smart_artwork": lambda: ArtworkPage(controller),
             "nav.rockbox_manager": lambda: RockboxManagerPage(controller),
@@ -156,6 +159,7 @@ class MainWindow(QMainWindow):
         self.sidebar.setCurrentRow(first_row or 0)
         controller.music_root_needed.connect(self._ask_music_root)
         controller.cue_choice_needed.connect(self._ask_cue_choice)
+        controller.destination_choice_needed.connect(self._ask_destination)
         self.setAcceptDrops(True)  # drop anywhere in the window, not only on the drop zone
         if _running_elevated():
             log.warning("Running as administrator: Windows blocks drag and drop from Explorer")
@@ -190,6 +194,26 @@ class MainWindow(QMainWindow):
         if clicked is copy:
             return "copy", remember.isChecked()
         return None, False
+
+    def choose_destination(self, device, options) -> tuple[object | None, bool]:
+        """Ask where this batch of music goes (Rockbox, Apple firmware or both). Overridable in tests."""
+        from podbridge.device_manager.destinations import Destination
+        labels = {Destination.ROCKBOX: tr("dest.rockbox"), Destination.APPLE: tr("dest.apple"),
+                  Destination.BOTH: tr("dest.both")}
+        box = QMessageBox(self)
+        box.setWindowTitle(tr("dest.title"))
+        box.setText(tr("dest.body", name=device.name.replace("&", "&&")))
+        buttons = {box.addButton(labels[o].replace("&", "&&"), QMessageBox.ButtonRole.AcceptRole): o for o in options}
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        remember = QCheckBox(tr("dest.remember"))
+        box.setCheckBox(remember)
+        box.exec()
+        chosen = buttons.get(box.clickedButton())
+        return chosen, bool(chosen is not None and remember.isChecked())
+
+    def _ask_destination(self, device, options) -> None:
+        choice, remember = self.choose_destination(device, options)
+        self.controller.provide_destination_choice(choice, remember)
 
     def _ask_cue_choice(self, count: int) -> None:
         choice, remember = self.choose_cue_mode(count)
@@ -244,6 +268,7 @@ class MainWindow(QMainWindow):
             if page is not self.overview and hasattr(page, "apply_tokens"):
                 page.apply_tokens(tokens)
         self.transfer_bar.set_accent(tokens.accent)
+        from PySide6.QtGui import QColor
 
         self.sidebar_delegate.set_colors(tokens.accent, tokens.muted, tokens.border)
         self.sidebar.viewport().update()

@@ -1,3 +1,4 @@
+from pathlib import Path
 
 from podbridge.device_manager.destinations import Destination, resolve_destination
 from podbridge.device_manager.identify import identify_device, parse_key_values
@@ -31,8 +32,7 @@ def test_weak_uid_when_no_serial(tmp_path):
     root = tmp_path / "ipod"
     (root / "iPod_Control").mkdir(parents=True)
     info = identify_device(root)
-    # no serial number: a weak id (on Windows it is derived from the volume serial: "vol:...")
-    assert info is not None and not info.uid_is_strong and info.uid.startswith(("weak:", "vol:"))
+    assert info is not None and not info.uid_is_strong and info.uid.startswith("weak:")
     assert info.serial is None and info.model_number is None
 
 

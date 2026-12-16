@@ -57,6 +57,7 @@ def test_pages_offscreen(dev):
     from podbridge.ui.main import build_window
     app = QApplication.instance() or QApplication([])
     ctx = build_context([dev.mount_point], console_log=False) if False else None
+    from podbridge.device_manager.providers import create_simulated_ipod as c
     ctx = build_context([dev.mount_point], console_log=False)
     win, controller = build_window(ctx)
     win.show()
@@ -117,6 +118,7 @@ def test_pages_offscreen(dev):
 
 def test_write_uses_writable_fd_for_fsync(dev, monkeypatch):
     """Windows rejects fsync on a read-only fd (EBADF); make sure we never do that."""
+    import os as _os
     # emulate: fsync must be given an fd opened for writing
     modes = []
     orig_open = type(dev.mount_point).open
@@ -131,7 +133,7 @@ def test_write_uses_writable_fd_for_fsync(dev, monkeypatch):
 def test_remove_from_library_keeps_files(tmp_path, make_audio):
     from podbridge.app import build_context
     from podbridge.music_library.scanner import scan_paths
-    make_audio(tmp_path / "in" / "a.mp3", "mp3", {"title": "A", "artist": "X"})
+    f = make_audio(tmp_path / "in" / "a.mp3", "mp3", {"title": "A", "artist": "X"})
     make_audio(tmp_path / "in" / "b.mp3", "mp3", {"title": "B", "artist": "X"})
     ctx = build_context([], console_log=False)
     try:
@@ -151,7 +153,7 @@ def test_browse_pages(tmp_path, make_audio):
     from podbridge.app import build_context
     from podbridge.ui.main import build_window
     from podbridge.ui.pages.browse_page import BrowsePage
-    app = QApplication.instance() or QApplication([])  # noqa: F841 - keeps the Qt app alive
+    app = QApplication.instance() or QApplication([])
     for a, al, n in (("Aa", "One", 1), ("Aa", "One", 2), ("Bb", "Two", 1)):
         make_audio(tmp_path / "in" / a / al / f"{n}.mp3", "mp3", {"title": f"T{n}", "artist": a, "album": al, "track": str(n)})
     ctx = build_context([], console_log=False)

@@ -41,8 +41,8 @@ def available_destinations(device: DeviceInfo) -> tuple[Destination, ...]:
     return ()
 
 
-# Destinations PodBridge can actually write to in this version. Apple/Both arrive in Phase 3.
-IMPLEMENTED: frozenset[Destination] = frozenset({Destination.ROCKBOX})
+# Destinations PodBridge can actually write to. Apple is Experimental (audio only, one iPod verified).
+IMPLEMENTED: frozenset[Destination] = frozenset({Destination.ROCKBOX, Destination.APPLE, Destination.BOTH})
 
 
 def resolve_destination(

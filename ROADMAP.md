@@ -17,7 +17,7 @@ Legend: ✅ Implemented+tested · 🧪 Experimental · 📅 Planned · ⛔ Unsup
 
 Audio compatibility (FFprobe), conversion, metadata/artwork (MusicBrainz, CAA, AcoustID), folder organisation, transfer queue, verified transfers, safe eject, destination dialog.
 ## Phase 3 — Apple firmware 📅
-iTunesDB/ArtworkDB parsing, backups, read-only library, safe writing, verified sync.
+iTunesDB/ArtworkDB parsing, backups, read-only library, safe writing, verified sync. Done (Experimental): iTunesDB audio writing for a Video 5G. Covers via ArtworkDB written (Experimental; verified on one 5G, including an album sent from the app). Removing tracks, playlists, MP3 passthrough and video (H.264 .m4v) for the Apple firmware implemented (Experimental; each verified on one 5G). Photos (Rockbox JPEG, Apple photo database) written, Experimental, verified on one 5G (TV out not tried). Next: other lossy formats, other generations, installer.
 ## Phase 4 — Video 📅  ## Phase 5 — Statistics & Wrapped 📅  ## Phase 6 — Rockbox tools 📅
 ## Phase 7 — Player, diagnostics, smart playlists, Smart Sync, backup/recovery 📅
 ## Phase 8 — Hardware testing, installer (PyInstaller + Inno Setup), docs, packaging 📅

@@ -49,10 +49,15 @@ class AppleTrack:
     last_played: datetime | None = None
     date_added: datetime | None = None
     compilation: bool = False
+    media_type: int = 1  # 1 = audio, 2 = movie (video), others: podcast, audiobook, TV show ...
 
     @property
     def display_title(self) -> str:
         return self.title or self.location.rpartition(":")[2] or f"#{self.id}"
+
+    @property
+    def is_video(self) -> bool:
+        return self.media_type in (2, 0x20, 0x40)  # movie, music video, TV show
 
     def file_path(self, mount: Path) -> Path | None:
         """Where the audio file should be on the device volume (None when the location is empty/odd)."""
@@ -155,6 +160,8 @@ def _parse_track(r: _Reader, pos: int) -> tuple[AppleTrack, int]:
     t.last_played = _mac_time(r.u32(pos + 88))
     t.disc_no = r.u32(pos + 92)
     t.date_added = _mac_time(r.u32(pos + 104))
+    if hlen >= 0xD4:
+        t.media_type = r.u32(pos + 0xD0)
     cur = pos + hlen
     for _ in range(n_mhod):
         if cur >= pos + total:

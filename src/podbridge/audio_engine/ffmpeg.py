@@ -99,3 +99,30 @@ def convert_to_flac(src: Path, dst: Path, cancel: CancelToken | None = None) -> 
     dst.parent.mkdir(parents=True, exist_ok=True)
     run([ffmpeg, "-nostdin", "-v", "error", "-y", "-i", src, "-map", "0:a:0", "-map_metadata", "0",
          "-af", "aresample=44100", "-sample_fmt", "s16", "-c:a", "flac", dst], cancel)
+
+
+def convert_to_alac(src: Path, dst: Path, cancel: CancelToken | None = None, sample_rate: int | None = None) -> None:
+    """Lossless conversion to ALAC in an .m4a container for the original Apple firmware (16-bit; tags are
+    carried over, embedded pictures are dropped). ``sample_rate`` resamples (used for DSD and hi-res sources)."""
+    ffmpeg = require()
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    args: list[str | os.PathLike[str]] = [ffmpeg, "-nostdin", "-v", "error", "-y", "-i", src, "-vn",
+                                          "-map", "0:a:0", "-map_metadata", "0"]
+    if sample_rate:
+        args += ["-af", f"aresample={int(sample_rate)}"]
+    args += ["-sample_fmt", "s16p", "-c:a", "alac", dst]
+    run(args, cancel)
+
+
+def probe_audio(path: Path) -> tuple[int, int] | None:
+    """(sample_rate, number of samples) of the first audio stream, or None when it cannot be read."""
+    ffprobe = find_tool("ffprobe")
+    if ffprobe is None:
+        return None
+    try:
+        out = run([ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries",
+                   "stream=sample_rate,duration_ts", "-of", "default=nw=1", path])
+        values = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+        return int(values["sample_rate"]), int(values["duration_ts"])
+    except (FFmpegError, KeyError, ValueError):
+        return None

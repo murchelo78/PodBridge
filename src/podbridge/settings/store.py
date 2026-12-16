@@ -25,6 +25,7 @@ DEFAULTS: dict[str, Any] = {
     "acoustid_key": "",  # optional free AcoustID application key for fingerprint lookups
     "playlists": True,  # one .m3u8 per album in /Playlists on the iPod
     "replaygain": True,  # write ReplayGain tags into the iPod copy (needs FFmpeg)
+    "video_destination": None,  # None | "apple" | "rockbox" | "both" (where the Videos page sends to when the iPod has both)
     "video_quality": "low",  # low | medium | high (Rockbox MPEG video bitrate)
     "split_cue": "ask",  # split single-image CUE albums into tracks (recommended for 5G memory/battery)
     "device_config": {},  # {device uid: {"music_root": "Music", "model_override": "A003"}}
@@ -38,6 +39,7 @@ _ALLOWED: dict[str, tuple[Any, ...]] = {
     "split_cue": ("ask", True, False),
     "replaygain": (True, False),
     "playlists": (True, False),
+    "video_destination": (None, "apple", "rockbox", "both"),
     "video_quality": ("low", "medium", "high"),
 }
 

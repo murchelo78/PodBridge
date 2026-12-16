@@ -106,7 +106,8 @@ Legend: **Tested** = confirmed on real hardware by the owner (one iPod) - **Expe
 | Sources: search a music folder/NAS or trusted plugins and send an album to the iPod | Experimental |
 | Plugins (`BaseAlbumProvider`, user-installed Python files, each approved by hash) | Experimental |
 | Accent colours, dark/light themes | Tested by owner |
-| Writing to the Apple database, Apple-firmware transfers, built-in player | **Planned** |
+| Send music to the **original Apple firmware**: FLAC/lossless to ALAC, verified copy, `iTunesDB` updated with backup and rollback (audio, covers and removing tracks; asks "Rockbox / Apple / both" per drop, can remember per iPod) | Experimental (one 5G: tracks, albums and covers verified by the owner, including an album sent from the app with its cover; removing tracks, playlists and MP3 files verified on the owner's iPod) |
+| Videos and other lossy formats (Ogg, Opus, WMA) for the Apple firmware; other iPod generations (hash-signed databases); built-in player | **Planned** |
 
 ## Install (Windows 10/11)
 
@@ -152,9 +153,14 @@ metadata Backup/restore, repairing playlists, and Listening Statistics / Wrapped
 ## Known limitations
 
 - Tested on **one** iPod (Video 5G, Rockbox 4.0, Windows 11). Other models are not claimed to work.
-- **Writing to the Apple firmware database (iTunesDB) is not implemented (Planned).** Tracks copied by PodBridge are
-  meant for Rockbox; if you use the original Apple firmware or a custom firmware that reads iTunesDB, they may not
-  appear. The Apple database view is read-only and Experimental.
+- **Apple firmware support is Experimental (audio and covers, no video).** PodBridge can add lossless music (as ALAC) and AAC/ALAC `.m4a`
+  files to the `iTunesDB` of an iPod Video 5G whose database is not hash-signed and already contains at least one
+  `.m4a` track. Covers (`ArtworkDB`, 100x100 and 200x200 RGB565 thumbnails) are added when the iPod already has an
+  `ArtworkDB` in that format; verified on the owner's iPod, including an album sent from the app. MP3 files are copied as they are (one CBR file verified on
+  the owner's iPod). Ordinary playlists can be created and edited in the Apple database view (verified on the owner's iPod). Videos for the Apple firmware (Videos page, "Send to: Apple firmware") are converted to H.264 `.m4v` and shown under Videos on the iPod (verified on the owner's iPod Video 5G with short clips). Photos (Photos page, two tabs) are Experimental and not yet tried on a real iPod: Rockbox gets 640x480 JPEG files in `/Photos`, the Apple firmware gets a new photo database with thumbnails (iPod Video 5G/5.5G only). No other lossy formats (Ogg, Opus, WMA). Selected tracks can be removed from the Apple database (their audio files are
+  deleted too, after a confirmation; the databases and play counts are backed up first and put back on any error); this is
+  verified on the owner's iPod. Newer iPods (Classic, Nano 3G+) sign their database and are not supported. Back up first (PodBridge also makes
+  a snapshot before every database write).
 - Artwork for Rockbox's album view (PictureFlow) is not resized/placed automatically yet (Planned).
 - ReplayGain is written when copying to the iPod; computing it into the files in your PC library is not done.
 - The `.exe` is not code-signed (see *Portable build*).
@@ -163,7 +169,9 @@ metadata Backup/restore, repairing playlists, and Listening Statistics / Wrapped
 ## Safety rules (enforced by design)
 
 Source files are only ever opened read-only. Writes to the iPod are limited to copied music files (verified, never
-overwriting), `.m3u8` playlists and EQ presets (old playlist versions are backed up). The Apple database is only read.
+overwriting), `.m3u8` playlists and EQ presets (old playlist versions are backed up). The Apple database is changed
+only when you send music to the Apple firmware: it is backed up first, the new file is checked against the old one and
+swapped in, and the old database is put back if anything looks wrong.
 Nothing is sent over the network except when you click a lookup/download button.
 
 ## Writing plugins

@@ -1,4 +1,5 @@
 import io
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -152,9 +153,13 @@ def test_unsupported_extension_skipped(tmp_path, make_audio):
 def test_destination_implemented_filter(tmp_path):
     from podbridge.device_manager.destinations import IMPLEMENTED, Destination, resolve_destination
     both = identify_device(create_simulated_ipod(tmp_path / "a", rockbox_version="3.15"), simulated=True)
-    assert resolve_destination(both, None, IMPLEMENTED).destination is Destination.ROCKBOX
+    assert resolve_destination(both, None, IMPLEMENTED).needs_dialog  # Rockbox + Apple: ask
+    assert resolve_destination(both, Destination.APPLE, IMPLEMENTED).destination is Destination.APPLE
+    only_rockbox = frozenset({Destination.ROCKBOX})  # e.g. the Apple database cannot be written
+    assert resolve_destination(both, None, only_rockbox).destination is Destination.ROCKBOX
     apple = identify_device(create_simulated_ipod(tmp_path / "b"), simulated=True)
-    assert resolve_destination(apple, None, IMPLEMENTED).impossible
+    assert resolve_destination(apple, None, IMPLEMENTED).destination is Destination.APPLE
+    assert resolve_destination(apple, None, only_rockbox).impossible
 
 
 def test_progress_reports_inside_a_single_large_file(tmp_path, make_audio, monkeypatch):

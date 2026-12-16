@@ -1,3 +1,5 @@
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -527,17 +529,3 @@ def test_sources_search_contains_failures_and_fetches(tmp_path, make_audio):
             return tmp_path / "missing"
     with pytest.raises(FileNotFoundError):
         fetch(Hit(NoFolder(), hits[0].album), CancelToken(), base=tmp_path / "cache")
-
-
-def test_portable_mode_uses_folder_next_to_exe(tmp_path, monkeypatch):
-    import sys
-    from podbridge.core import paths
-    monkeypatch.delenv("PODBRIDGE_HOME", raising=False)
-    exe = tmp_path / "PodBridge.exe"
-    exe.write_text("x")
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", str(exe))
-    assert paths.portable_home() is None  # no portable.txt: normal per-user folders
-    (tmp_path / "portable.txt").write_text("x")
-    assert paths.portable_home() == tmp_path.resolve() / "PodBridgeData"
-    assert paths.config_dir().parent == tmp_path.resolve() / "PodBridgeData"

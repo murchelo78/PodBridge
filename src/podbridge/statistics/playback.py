@@ -9,10 +9,11 @@ Status: Experimental (format checked on one real Rockbox 4.0 / iPod Video log).
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from podbridge.device_manager.models import DeviceInfo
 

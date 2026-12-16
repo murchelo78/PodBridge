@@ -1,2 +1,1 @@
-"""Metadata: tag clean-up, MusicBrainz / Cover Art Archive / AcoustID suggestions (Experimental), device tags and
-user overrides. Tag reading lives in music_library.scanner."""
+"""Phase 2 - metadata correction and MusicBrainz lookups. NOT IMPLEMENTED (tag reading lives in music_library.scanner)."""

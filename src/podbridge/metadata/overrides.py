@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import time
+from collections import defaultdict
 from pathlib import Path
 
 from podbridge.database.db import Database
-from podbridge.music_library.models import ScannedAlbum
+from podbridge.music_library.models import ScannedAlbum, ScannedTrack
 from podbridge.music_library.repository import quick_fingerprint
 from podbridge.music_library.scanner import group_albums
 

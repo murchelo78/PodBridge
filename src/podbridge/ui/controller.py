@@ -22,18 +22,22 @@ from podbridge.core.tasks import TaskContext, TaskInfo, TaskState
 from podbridge.device_manager.manager import DeviceChanges
 from podbridge.device_manager.models import DeviceInfo
 from podbridge.localization.i18n import tr
-from podbridge.device_manager.destinations import IMPLEMENTED, resolve_destination
+from podbridge.device_manager.destinations import IMPLEMENTED, Destination, resolve_destination
 from podbridge.music_library.scanner import scan_paths
 from podbridge.artwork.covers import find_cover_bytes
 from podbridge.audio_engine import ffmpeg, ffmpeg_install
 from podbridge.audio_engine.cue import split_cue, utf8_cue_bytes
 from podbridge.device_manager.eject import eject_device
 from podbridge.music_library.models import ScannedAlbum
+from podbridge.transfer_queue import apple as apple_transfer
 from podbridge.transfer_queue.paths import sanitize_component
 from podbridge.metadata import acoustid, fpcalc_install
 from podbridge.statistics.playback import Play, read_device_plays
 from podbridge.apple_firmware.itunesdb import AppleDB, ITunesDBError, itunesdb_path, read_itunesdb
 from podbridge.device_manager.cleanup import delete_files
+from podbridge.photo_engine import apple_photos as app_photos
+from podbridge.photo_engine import rockbox_photos as rp
+from podbridge.video_engine import apple_video
 from podbridge.video_engine import rockbox_video as rv
 from podbridge.artwork import smart
 from podbridge.metadata import device_tags
@@ -68,8 +72,10 @@ class Controller(QObject):
     _job_finished = Signal(object)
     device_tags_ready = Signal(object, object)  # (suggestions, notes) from 'check and fix tags'
     videos_changed = Signal()  # the list of videos on the iPod may have changed
+    photos_changed = Signal()  # the list of photos on the iPod may have changed
     enrich_ready = Signal(object, object)  # (list[Suggestion], list[str] notes)
     cue_choice_needed = Signal(int)  # number of CUE albums found  # DeviceInfo
+    destination_choice_needed = Signal(object, object)  # (DeviceInfo, tuple[Destination, ...])
 
     _polled = Signal(object)  # DeviceChanges, emitted from the poll thread
     _ejected = Signal(object, str)  # EjectResult, device name
@@ -79,6 +85,7 @@ class Controller(QObject):
         self.ctx = ctx
         self._active_uid: str | None = None
         self._scan_task_ids: set[int] = set()
+        self._scan_force_ask: set[int] = set()  # scans whose transfer must ask for the destination again
         self._transfer_task_ids: set[int] = set()
         self._ffmpeg_task_id: int | None = None
         self._fpcalc_task_id: int | None = None
@@ -93,13 +100,20 @@ class Controller(QObject):
         self._video_list_task: tuple[int, str] | None = None
         self._video_delete_task_id: int | None = None
         self._device_videos: dict[str, list] = {}
+        self._photo_task_ids: set[int] = set()
+        self._photo_list_task: tuple[int, str] | None = None
+        self._photo_delete_task_id: int | None = None
+        self._photo_problem_cache: dict = {}
+        self._photo_rescan = False  # a change finished while a listing was still running: list again afterwards
+        self._device_photos: dict[str, list] = {}
         self._apple_db: dict[str, AppleDB | str] = {}  # uid -> parsed db, or an error text
         self._apple_task: tuple[int, str] | None = None
         self._plays: dict[str, list[Play]] = {}
         self._plays_task: tuple[int, str] | None = None
         self._save_task_id: int | None = None
-        self._pending: tuple[DeviceInfo, object, bool] | None = None  # awaiting music root
-        self._pending_cue: tuple[DeviceInfo, object] | None = None  # awaiting split/copy choice
+        self._pending: tuple[DeviceInfo, object, bool, Destination] | None = None  # awaiting music root
+        self._pending_cue: tuple[DeviceInfo, object, Destination] | None = None  # awaiting split/copy choice
+        self._pending_destination: tuple[DeviceInfo, object, tuple] | None = None  # awaiting Rockbox/Apple choice
         self._poll_lock = threading.Lock()
         self._timer = QTimer(self)
         self._timer.setInterval(POLL_INTERVAL_MS)
@@ -203,7 +217,9 @@ class Controller(QObject):
             self._plays_task = None
             self._plays[uid] = info.result if info.state is TaskState.SUCCEEDED else []
             self.plays_ready.emit(uid)
-        elif self._apple_task and info.id == self._apple_task[0] and info.state.finished:
+        elif (self._apple_task and info.state.finished
+              and (info.id == self._apple_task[0]
+                   or (self._apple_task[0] < 0 and info.name == tr("apple_db.task_name")))):
             uid = self._apple_task[1]
             self._apple_task = None
             self._apple_db[uid] = info.result if info.state is TaskState.SUCCEEDED else (info.error or "?")
@@ -296,6 +312,28 @@ class Controller(QObject):
             else:
                 self.message.emit(tr("cleanup.failed", error=info.error or "?"))
             self.scan_device_videos()
+        elif info.id in self._photo_task_ids and info.state.finished:
+            self._photo_task_ids.discard(info.id)
+            self._finish_photo_send(info)
+        elif (self._photo_list_task and info.state.finished
+              and (info.id == self._photo_list_task[0]
+                   or (self._photo_list_task[0] < 0 and info.name == tr("photos.task_list")))):
+            uid = self._photo_list_task[1]
+            self._photo_list_task = None
+            self._device_photos[uid] = info.result if info.state is TaskState.SUCCEEDED else []
+            self.photos_changed.emit()
+            if self._photo_rescan:
+                self._photo_rescan = False
+                self.scan_device_photos()
+        elif info.id == self._photo_delete_task_id and info.state.finished:
+            self._photo_delete_task_id = None
+            if info.state is TaskState.SUCCEEDED:
+                deleted, errors = info.result
+                self.message.emit(tr("cleanup.done", count=deleted)
+                                  + (" " + tr("cleanup.errors", count=len(errors)) if errors else ""))
+            else:
+                self.message.emit(tr("cleanup.failed", error=info.error or "?"))
+            self.scan_device_photos()
         elif info.id in self._transfer_task_ids and info.state.finished:
             self._transfer_task_ids.discard(info.id)
             self._finish_transfer(info)
@@ -343,7 +381,7 @@ class Controller(QObject):
 
         def done(info: TaskInfo) -> None:
             if info.state is TaskState.SUCCEEDED:
-                self.import_paths([info.result])
+                self.import_paths([info.result], ask_destination=True)
             elif info.state is TaskState.FAILED:
                 self.message.emit(tr("src.fetch_failed", error=info.error or "?"))
             else:
@@ -353,8 +391,9 @@ class Controller(QObject):
         return True
 
     # ------------------------------------------------------------------ importing
-    def import_paths(self, paths: list[Path]) -> None:
-        """Scan dropped files/folders in the background and add them to the library."""
+    def import_paths(self, paths: list[Path], ask_destination: bool = False) -> None:
+        """Scan dropped files/folders in the background and add them to the library. With ``ask_destination`` the
+        question "Rockbox / Apple firmware / both" is asked even if an answer was remembered for this iPod."""
 
         def work(task: TaskContext) -> dict[str, int]:
             def progress(count: int, _current: Path | None) -> None:
@@ -372,8 +411,12 @@ class Controller(QObject):
 
         handle = self.ctx.tasks.submit(tr("scan.task_name"), work)
         self._scan_task_ids.add(handle.info.id)
+        if ask_destination:
+            self._scan_force_ask.add(handle.info.id)
 
     def _finish_scan(self, info: TaskInfo) -> None:
+        force_ask = info.id in self._scan_force_ask
+        self._scan_force_ask.discard(info.id)
         if info.state is TaskState.CANCELLED:
             self.message.emit(tr("scan.cancelled"))
             return
@@ -386,7 +429,7 @@ class Controller(QObject):
         if r["errors"]:
             text += " " + tr("scan.errors", count=r["errors"])
         self.library_changed.emit()
-        text += " " + self._start_transfer_if_possible(r["scan"])
+        text += " " + self._start_transfer_if_possible(r["scan"], force_ask=force_ask)
         if r["scan"].videos:
             text += " " + self._start_video_if_possible([v.path for v in r["scan"].videos])
         self.message.emit(text.strip())
@@ -511,19 +554,47 @@ class Controller(QObject):
         self.send_videos(paths)
         return tr("videos.started", count=len(paths))
 
+    def video_options(self, device: DeviceInfo) -> tuple[Destination, ...]:
+        """Where videos can be sent on this iPod (Apple only when its database can be changed)."""
+        usable = IMPLEMENTED if apple_transfer.database_problem(device) is None else frozenset({Destination.ROCKBOX})
+        return resolve_destination(device, None, usable).options
+
+    def video_destination(self, device: DeviceInfo) -> Destination | None:
+        options = self.video_options(device)
+        if not options:
+            return None
+        if len(options) == 1:
+            return options[0]
+        chosen = self.ctx.settings.get("video_destination")
+        for o in options:
+            if o.value == chosen:
+                return o
+        return Destination.ROCKBOX  # the older behaviour, until the user picks
+
     def send_videos(self, paths: list[Path]) -> None:
-        """Convert videos for Rockbox's MPEG Player and copy them to <iPod>/Videos (verified, never overwrites)."""
+        """Convert videos and put them on the iPod: MPEG for Rockbox's MPEG Player (/Videos) and/or H.264 for the
+        original Apple firmware (added to the iTunesDB). Verified; sources and existing files are never changed."""
         device = self.active_device()
         if device is None or not paths:
             return
         quality = self.ctx.settings.get("video_quality")
+        dest = self.video_destination(device)
+        if dest is None:
+            return
 
         def work(task: TaskContext):
-            try:
-                return {"report": rv.send_videos(
-                    paths, device, self.ctx.db, task.token, quality, lambda f, text: task.report(f, text))}
-            except rv.NotEnoughSpace as exc:
-                return {"no_space": (exc.need, exc.free)}
+            result: dict = {}
+            if dest in (Destination.ROCKBOX, Destination.BOTH):
+                try:
+                    result["report"] = rv.send_videos(
+                        paths, device, self.ctx.db, task.token, quality, lambda f, text: task.report(f, text))
+                except rv.NotEnoughSpace as exc:
+                    result["no_space"] = (exc.need, exc.free)
+            if dest in (Destination.APPLE, Destination.BOTH) and not task.token.cancelled:
+                result["apple"] = apple_video.send_videos_apple(
+                    paths, device, self.ctx.db, task.token, quality, app_paths.backup_dir(),
+                    lambda f, text: task.report(f, text))
+            return result
 
         self._video_task_ids.add(self.ctx.tasks.submit(tr("videos.task_name"), work).info.id)
 
@@ -532,17 +603,35 @@ class Controller(QObject):
             self.message.emit(tr("transfer.cancelled"))
         elif info.state is TaskState.FAILED:
             self.message.emit(tr("videos.failed", error=info.error or "?"))
-        elif "no_space" in info.result:
-            need, free = info.result["no_space"]
-            self.message.emit(tr("transfer.no_space", need=format_bytes(need), free=format_bytes(free)))
         else:
-            rep = info.result["report"]
-            text = tr("videos.done", copied=rep.copied, existing=rep.already_present, size=format_bytes(rep.bytes_copied))
-            if rep.cancelled:
-                text = tr("transfer.cancelled")
-            if rep.failed:
-                text += " " + tr("videos.failed_n", failed=len(rep.failed), error=rep.failed[0][1])
-            self.message.emit(text)
+            parts = []
+            if "no_space" in info.result:
+                need, free = info.result["no_space"]
+                parts.append(tr("transfer.no_space", need=format_bytes(need), free=format_bytes(free)))
+            rep = info.result.get("report")
+            if rep is not None:
+                text = tr("videos.done", copied=rep.copied, existing=rep.already_present,
+                          size=format_bytes(rep.bytes_copied))
+                if rep.cancelled:
+                    text = tr("transfer.cancelled")
+                if rep.failed:
+                    text += " " + tr("videos.failed_n", failed=len(rep.failed), error=rep.failed[0][1])
+                parts.append(text)
+            arep = info.result.get("apple")
+            if arep is not None:
+                if arep.db_error:
+                    parts.append(tr("videos.apple_error", error=arep.db_error))
+                elif arep.cancelled:
+                    parts.append(tr("transfer.cancelled"))
+                else:
+                    text = tr("videos.apple_done", added=arep.added, existing=arep.already_present,
+                              size=format_bytes(arep.bytes_copied))
+                    if arep.failed:
+                        text += " " + tr("videos.failed_n", failed=len(arep.failed), error=arep.failed[0][1])
+                    parts.append(text)
+                if arep.added:
+                    self.read_apple_db()
+            self.message.emit(" ".join(parts))
         self.scan_device_videos()
 
     def delete_device_videos(self, rels: list[str]) -> None:
@@ -552,50 +641,164 @@ class Controller(QObject):
         self._video_delete_task_id = self.ctx.tasks.submit(
             tr("cleanup.task_name"), lambda _t: rv.delete_device_videos(device, rels, self.ctx.db)).info.id
 
+    # ------------------------------------------------------------------ photos (Experimental)
+    def device_photos(self, uid: str) -> list | None:
+        return self._device_photos.get(uid)
+
+    def scan_device_photos(self) -> None:
+        device = self.active_device()
+        if device is None:
+            return
+        if self._photo_list_task is not None:
+            self._photo_rescan = True
+            return
+        # placeholder first: a fast task can report "finished" before submit() returns
+        self._photo_list_task = (-1, device.uid)
+        task_id = self.ctx.tasks.submit(tr("photos.task_list"), lambda _t: rp.list_device_photos(device)).info.id
+        if self._photo_list_task is not None:
+            self._photo_list_task = (task_id, device.uid)
+
+    def apple_photos_problem(self, device: DeviceInfo) -> str | None:
+        """None when PodBridge can write photos for this iPod's original firmware, else a short reason."""
+        folder = device.mount_point / "Photos"
+        try:  # the check re-reads the photo files; repeat it only when they changed
+            key = (device.uid, tuple((q.stat().st_mtime_ns, q.stat().st_size) for q in
+                                     [folder / "Photo Database", *sorted((folder / "Thumbs").glob("*.ithmb"))]))
+        except OSError:
+            key = (device.uid, None)
+        cached = self._photo_problem_cache.get(device.uid)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        problem = app_photos.photos_problem(device)
+        self._photo_problem_cache[device.uid] = (key, problem)
+        return problem
+
+    def apple_photos(self, device: DeviceInfo) -> list:
+        """The pictures in the iPod's photo database (read from the files, which are small)."""
+        return app_photos.list_apple_photos(device, self.ctx.db)
+
+    def send_photos(self, paths: list[Path], system: str = "rockbox") -> str:
+        """Add pictures to the iPod. Rockbox: baseline JPEG files in <iPod>/Photos. Apple firmware: thumbnails in the
+        photo database. Both are verified and never overwrite anything."""
+        device = self.active_device()
+        if device is None:
+            return tr("photos.no_device")
+        if system == "apple":
+            problem = app_photos.photos_problem(device)
+            if problem:
+                return tr("photos.apple_problem", error=problem)
+        elif not device.rockbox.installed:
+            return tr("photos.need_rockbox")
+        if not paths:
+            return ""
+
+        def work(task: TaskContext):
+            if system == "apple":
+                return app_photos.send_photos(paths, device, self.ctx.db, task.token,
+                                              lambda f, text: task.report(f, text), app_paths.backup_dir())
+            return rp.send_photos(paths, device, self.ctx.db, task.token, lambda f, text: task.report(f, text))
+
+        self._photo_task_ids.add(self.ctx.tasks.submit(tr("photos.task_name"), work).info.id)
+        return tr("photos.started", count=len(paths))
+
+    def _finish_photo_send(self, info: TaskInfo) -> None:
+        if info.state is TaskState.CANCELLED:
+            self.message.emit(tr("transfer.cancelled"))
+        elif info.state is TaskState.FAILED:
+            self.message.emit(tr("photos.failed", error=info.error or "?"))
+        else:
+            rep = info.result
+            text = tr("photos.done", copied=rep.copied, existing=rep.already_present, size=format_bytes(rep.bytes_copied))
+            if rep.cancelled:
+                text = tr("transfer.cancelled")
+            if rep.failed:
+                text += " " + tr("photos.failed_n", failed=len(rep.failed), error=rep.failed[0][1])
+            self.message.emit(text)
+        self.scan_device_photos()
+
+    def delete_device_photos(self, rels: list[str]) -> None:
+        device = self.active_device()
+        if device is None or not rels or self._photo_delete_task_id is not None:
+            return
+        self._photo_delete_task_id = self.ctx.tasks.submit(
+            tr("cleanup.task_name"), lambda _t: rp.delete_device_photos(device, rels, self.ctx.db)).info.id
+
+    def delete_apple_photos(self, image_ids: list[int]) -> None:
+        """Remove pictures from the iPod's photo database (already confirmed)."""
+        device = self.active_device()
+        if device is None or not image_ids or self._photo_delete_task_id is not None:
+            return
+        self._photo_delete_task_id = self.ctx.tasks.submit(
+            tr("cleanup.task_name"),
+            lambda _t: app_photos.delete_apple_photos(device, list(image_ids), self.ctx.db, app_paths.backup_dir())).info.id
+
     # ------------------------------------------------------------------ transfer
-    def _start_transfer_if_possible(self, scan) -> str:
+    def _start_transfer_if_possible(self, scan, force_ask: bool = False) -> str:
         """Returns a sentence for the status line; may start a transfer in the background."""
         device = self.active_device()
         if device is None or not (scan.albums or scan.cue_sets):
             return tr("scan.no_transfer") if device is None else ""
-        res = resolve_destination(device, None, IMPLEMENTED)
+        remembered = self.ctx.device_config.destination(device.uid)
+        usable = IMPLEMENTED if apple_transfer.database_problem(device) is None else frozenset({Destination.ROCKBOX})
+        res = resolve_destination(device, None if force_ask else remembered, usable)
         if res.impossible:
             return tr("transfer.apple_only")
+        if res.needs_dialog:
+            self._pending_destination = (device, scan, res.options)
+            self.destination_choice_needed.emit(device, res.options)
+            return ""
+        return self._after_destination(device, scan, res.destination)
+
+    def provide_destination_choice(self, choice, remember: bool = False) -> None:
+        """choice: a Destination, or None to cancel the whole operation."""
+        pending, self._pending_destination = self._pending_destination, None
+        if pending is None:
+            return
+        device, scan, options = pending
+        if choice is None or choice not in options:
+            self.message.emit(tr("dest.cancelled"))
+            return
+        if remember:
+            self.ctx.device_config.set_destination(device.uid, choice)
+        self.message.emit(self._after_destination(device, scan, choice))
+
+    def _after_destination(self, device: DeviceInfo, scan, dest) -> str:
         mode = self.ctx.settings.get("split_cue")
+        if dest is Destination.APPLE:  # the original firmware cannot read CUE sheets: always cut into tracks
+            return self._continue_transfer(device, scan, True, dest)
         if scan.cue_sets and mode == "ask":
-            self._pending_cue = (device, scan)
+            self._pending_cue = (device, scan, dest)
             self.cue_choice_needed.emit(len(scan.cue_sets))
             return ""
-        return self._continue_transfer(device, scan, mode is not False)
+        return self._continue_transfer(device, scan, mode is not False, dest)
 
     def provide_cue_choice(self, choice: str | None, remember: bool = False) -> None:
         """choice: "split", "copy" or None (cancel)."""
         pending, self._pending_cue = self._pending_cue, None
         if pending is None:
             return
-        device, scan = pending
+        device, scan, dest = pending
         if choice is None:
             self.message.emit(tr("cue.cancelled"))
             return
         if remember:
             self.ctx.settings.set("split_cue", choice == "split")
-        self._continue_transfer(device, scan, choice == "split")
+        self._continue_transfer(device, scan, choice == "split", dest)
 
-    def _continue_transfer(self, device: DeviceInfo, scan, split: bool) -> str:
-        # Only Rockbox is implemented, so no destination dialog is ever needed yet.
+    def _continue_transfer(self, device: DeviceInfo, scan, split: bool, dest) -> str:
         root = self.ctx.device_config.music_root(device.uid)
-        if root is None:
-            self._pending = (device, scan, split)
+        if dest is not Destination.APPLE and root is None:  # only Rockbox needs a music folder
+            self._pending = (device, scan, split, dest)
             self.music_root_needed.emit(device)
             return ""
-        self._run_transfer(device, scan, root, split)
+        self._run_transfer(device, scan, root, split, dest)
         return ""
 
     def provide_music_root(self, chosen: Path | None) -> None:
         pending, self._pending = self._pending, None
         if pending is None:
             return
-        device, scan, split = pending
+        device, scan, split, dest = pending
         if chosen is None:
             self.message.emit(tr("transfer.root_cancelled"))
             return
@@ -604,9 +807,10 @@ class Controller(QObject):
         except ValueError:
             self.message.emit(tr("transfer.root_outside", mount=str(device.mount_point)))
             return
-        self._run_transfer(device, scan, root, split)
+        self._run_transfer(device, scan, root, split, dest)
 
-    def _run_transfer(self, device: DeviceInfo, scan, music_root: str, split: bool = True) -> None:
+    def _run_transfer(self, device: DeviceInfo, scan, music_root: str | None, split: bool = True,
+                      dest: Destination = Destination.ROCKBOX) -> None:
         settings = self.ctx.settings
 
         def work(task: TaskContext) -> dict:
@@ -641,40 +845,60 @@ class Controller(QObject):
                             album=image.album, album_artist=cs.sheet.performer or "Unknown Artist",
                             compilation=False, disc_count=1, tracks=[image]))
                 albums, tag_patches = apply_overrides(self.ctx.db, albums)
-                plan = build_plan(albums, music_root)
-                if not do_split:
-                    for cs in scan.cue_sets:
-                        planned = next((f for f in plan.files if f.track is cs.image_for_plan), None)  # type: ignore[attr-defined]
-                        if planned is None:
-                            continue
-                        folder, _, image_name = planned.dest_rel.rpartition("/")
-                        cue_name = sanitize_component(cs.cue_path.stem, "album") + ".cue"
-                        plan.extras.append((f"{folder}/{cue_name}", utf8_cue_bytes(cs.sheet, image_name)))
+                result: dict = {"ffmpeg_missing": ffmpeg_missing}
 
                 def progress(fraction: float | None, text: str) -> None:
                     task.report(fraction, text)
 
-                patches = None
-                if settings.get("replaygain") and ffmpeg.find_tool("ffmpeg") is not None:
-                    prep = compute_replaygain(
-                        plan, self.ctx.db, task.token,
-                        lambda n, total: task.report(None, tr("replaygain.analyzing", done=n, total=total)))
-                    patches = prep.patches
-                elif settings.get("replaygain"):
-                    ffmpeg_missing = True
-                if tag_patches:
-                    patches = patches or {}
-                    for path, tags in tag_patches.items():
-                        patches.setdefault(path, {}).update(tags)
-                try:
-                    report = execute_plan(plan, device, self.ctx.db, task.token, progress,
-                                          work_dir=staging / "conv", patches=patches,
-                                          playlists=bool(settings.get("playlists")))
-                except NotEnoughSpace as exc:
-                    return {"no_space": (exc.need, exc.free)}
-                if any("FFmpeg not found" in reason for _p, reason in report.failed):
-                    ffmpeg_missing = True
-                return {"report": report, "plan": plan, "ffmpeg_missing": ffmpeg_missing}
+                if dest in (Destination.ROCKBOX, Destination.BOTH):
+                    plan = build_plan(albums, music_root)
+                    if not do_split:
+                        for cs in scan.cue_sets:
+                            planned = next((f for f in plan.files if f.track is cs.image_for_plan), None)  # type: ignore[attr-defined]
+                            if planned is None:
+                                continue
+                            folder, _, image_name = planned.dest_rel.rpartition("/")
+                            cue_name = sanitize_component(cs.cue_path.stem, "album") + ".cue"
+                            plan.extras.append((f"{folder}/{cue_name}", utf8_cue_bytes(cs.sheet, image_name)))
+
+                    patches = None
+                    if settings.get("replaygain") and ffmpeg.find_tool("ffmpeg") is not None:
+                        prep = compute_replaygain(
+                            plan, self.ctx.db, task.token,
+                            lambda n, total: task.report(None, tr("replaygain.analyzing", done=n, total=total)))
+                        patches = prep.patches
+                    elif settings.get("replaygain"):
+                        ffmpeg_missing = True
+                    if tag_patches:
+                        patches = patches or {}
+                        for path, tags in tag_patches.items():
+                            patches.setdefault(path, {}).update(tags)
+                    try:
+                        report = execute_plan(plan, device, self.ctx.db, task.token, progress,
+                                              work_dir=staging / "conv", patches=patches,
+                                              playlists=bool(settings.get("playlists")))
+                    except NotEnoughSpace as exc:
+                        return {"no_space": (exc.need, exc.free)}
+                    if any("FFmpeg not found" in reason for _p, reason in report.failed):
+                        ffmpeg_missing = True
+                    result.update(report=report, plan=plan, ffmpeg_missing=ffmpeg_missing)
+                if dest in (Destination.APPLE, Destination.BOTH) and not task.token.cancelled:
+                    image_tracks = [cs.image_for_plan for cs in scan.cue_sets
+                                    if not do_split and hasattr(cs, "image_for_plan")]
+                    apple_albums = []
+                    for a in albums:  # an unsplit CUE image would become one huge track: leave it out
+                        keep = [t for t in a.tracks if not any(t is img for img in image_tracks)]
+                        if keep:
+                            apple_albums.append(dataclasses.replace(a, tracks=keep))
+                    items = apple_transfer.plan_apple(apple_albums)
+                    items += [apple_transfer.AppleItem(img, "skip", "CUE image was not split")
+                              for img in image_tracks]
+                    result["apple"] = apple_transfer.execute_apple(
+                        items, device, self.ctx.db, task.token, app_paths.backup_dir(), progress,
+                        work_dir=staging / "apple")
+                    if any("FFmpeg not found" in why for _p, why in result["apple"].failed):
+                        result["ffmpeg_missing"] = True
+                return result
             finally:
                 shutil.rmtree(staging, ignore_errors=True)
 
@@ -693,25 +917,48 @@ class Controller(QObject):
             need, free = info.result["no_space"]
             self.message.emit(tr("transfer.no_space", need=format_bytes(need), free=format_bytes(free)))
             return
-        rep = info.result["report"]
-        text = tr("transfer.done", copied=rep.copied, existing=rep.already_present,
-                  skipped=rep.skipped_unsupported, size=format_bytes(rep.bytes_copied))
-        if rep.cancelled:
-            text = tr("transfer.cancelled")
-        if rep.failed:
-            text += " " + tr("transfer.failed_n", failed=len(rep.failed))
-        if rep.heavy:
-            text += " " + tr("transfer.heavy", count=rep.heavy)
-        if rep.playlists:
-            text += " " + tr("playlists.done", count=rep.playlists)
-        if rep.tagged:
-            text += " " + tr("replaygain.done", count=rep.tagged)
-        if rep.superseded:
-            text += " " + tr("cleanup.superseded", count=len(rep.superseded))
+        parts: list[str] = []
+        rep = info.result.get("report")
+        if rep is not None:
+            text = tr("transfer.done", copied=rep.copied, existing=rep.already_present,
+                      skipped=rep.skipped_unsupported, size=format_bytes(rep.bytes_copied))
+            if rep.cancelled:
+                text = tr("transfer.cancelled")
+            if rep.failed:
+                text += " " + tr("transfer.failed_n", failed=len(rep.failed))
+            if rep.heavy:
+                text += " " + tr("transfer.heavy", count=rep.heavy)
+            if rep.playlists:
+                text += " " + tr("playlists.done", count=rep.playlists)
+            if rep.tagged:
+                text += " " + tr("replaygain.done", count=rep.tagged)
+            if rep.superseded:
+                text += " " + tr("cleanup.superseded", count=len(rep.superseded))
+            parts.append(text)
+        ap = info.result.get("apple")
+        if ap is not None:
+            if ap.cancelled:
+                parts.append(tr("transfer.cancelled"))
+            elif ap.db_error:
+                parts.append(tr("transfer.apple_db_error", error=ap.db_error))
+            else:
+                parts.append(tr("transfer.apple_done", added=ap.added, converted=ap.converted,
+                                existing=ap.already_present, size=format_bytes(ap.bytes_copied)))
+            if ap.covers:
+                parts.append(tr("transfer.apple_covers", count=ap.covers))
+            elif ap.cover_note:
+                parts.append(tr("transfer.apple_covers_failed", error=ap.cover_note))
+            if ap.skipped:
+                parts.append(tr("transfer.apple_skipped", count=len(ap.skipped)))
+            if ap.failed:
+                parts.append(tr("transfer.apple_failed", count=len(ap.failed)))
+        text = " ".join(parts)
         if info.result.get("ffmpeg_missing"):
             text += " " + tr("ffmpeg.missing")
         self.message.emit(text)
         self.scan_device_library()  # show what is on the iPod now
+        if info.result.get("apple") is not None and info.result["apple"].added:
+            self.read_apple_db()  # the Apple database changed
 
     # ------------------------------------------------------------------ eject
     def eject_active_device(self) -> None:
@@ -875,7 +1122,7 @@ class Controller(QObject):
                 try:
                     res = cue_split.split_image(
                         device, image, task.token,
-                        lambda f, text, n=n, image=image: task.report((n + f) / len(images), f"{image.title}: {text}"),
+                        lambda f, text, n=n: task.report((n + f) / len(images), f"{image.title}: {text}"),
                         app_paths.backup_dir().parent)
                     result["done"] += 1
                     if delete_original:
@@ -903,6 +1150,11 @@ class Controller(QObject):
         """Parsed iTunesDB, an error text, or None when not read yet."""
         return self._apple_db.get(uid)
 
+    def apple_videos(self, uid: str) -> list:
+        """The videos in the iPod's Apple database (empty when it is not read yet)."""
+        db = self._apple_db.get(uid)
+        return [t for t in db.tracks if t.is_video] if isinstance(db, AppleDB) else []
+
     def has_apple_db(self, device: DeviceInfo) -> bool:
         return itunesdb_path(device).is_file()
 
@@ -918,7 +1170,66 @@ class Controller(QObject):
             except ITunesDBError as exc:
                 raise RuntimeError(str(exc)) from exc
 
-        self._apple_task = (self.ctx.tasks.submit(tr("apple_db.task_name"), work).info.id, device.uid)
+        # placeholder first: a fast task can report "finished" before submit() returns
+        self._apple_task = (-1, device.uid)
+        task_id = self.ctx.tasks.submit(tr("apple_db.task_name"), work).info.id
+        if self._apple_task is not None:
+            self._apple_task = (task_id, device.uid)
+
+    def apple_db_problem(self, device: DeviceInfo) -> str | None:
+        """None when PodBridge can change this iPod's database, else a short reason."""
+        return apple_transfer.database_problem(device)
+
+    def delete_apple_tracks(self, track_ids: list[int]) -> None:
+        """Remove these tracks from the iPod's Apple database and delete their files (already confirmed)."""
+        device = self.active_device()
+        if device is None or not track_ids:
+            return
+
+        def work(task: TaskContext):
+            return apple_transfer.remove_from_ipod(device, list(track_ids), self.ctx.db, app_paths.backup_dir())
+
+        def done(info: TaskInfo) -> None:
+            if info.state is not TaskState.SUCCEEDED:
+                self.message.emit(tr("apple_db.delete_error", error=info.error or "?"))
+            else:
+                rep = info.result
+                if rep.db_error:
+                    parts = [tr("apple_db.delete_error", error=rep.db_error)]
+                else:
+                    parts = [tr("apple_db.deleted", count=rep.removed, files=rep.files_deleted)]
+                    if rep.files_failed:
+                        parts.append(tr("apple_db.delete_files_failed", count=len(rep.files_failed)))
+                    parts += [tr("apple_db.delete_note", note=n) for n in rep.notes]
+                self.message.emit(" ".join(parts))
+            self.read_apple_db()
+
+        self.run_job(tr("apple_db.delete_task"), work, done)
+
+    def apple_playlists(self, device: DeviceInfo) -> list:
+        """The playlists in the iPod's Apple database (empty when it cannot be read)."""
+        try:
+            return apple_transfer.read_playlists(device)
+        except Exception:  # noqa: BLE001 - an unreadable database just means no playlists to offer
+            return []
+
+    def edit_apple_playlists(self, edit, ok_message: str) -> None:
+        """Run a ``dbplaylist`` change on the iPod's database in the background and report the result."""
+        device = self.active_device()
+        if device is None:
+            return
+
+        def work(task: TaskContext):
+            return apple_transfer.edit_playlists(device, edit, app_paths.backup_dir())
+
+        def done(info: TaskInfo) -> None:
+            if info.state is not TaskState.SUCCEEDED:
+                self.message.emit(tr("apple_pl.error", error=info.error or "?"))
+            else:
+                self.message.emit(ok_message)
+            self.read_apple_db()
+
+        self.run_job(tr("apple_pl.task"), work, done)
 
     # ------------------------------------------------------------------ listening statistics
     def plays(self, uid: str) -> list[Play] | None:

@@ -95,11 +95,12 @@ def ffmpeg_args(ffmpeg_path: str, src: Path, dst: Path, info: VideoInfo | None, 
 
 
 def convert(src: Path, dst: Path, info: VideoInfo | None, quality: str, cancel: CancelToken,
-            on_fraction: Callable[[float], None] | None = None) -> None:
-    """Encode src to a Rockbox-playable .mpg at dst. Raises FFmpegError / Cancelled."""
+            on_fraction: Callable[[float], None] | None = None, build=None) -> None:
+    """Encode src to a Rockbox-playable .mpg at dst (or with another argument builder, same signature as
+    ``ffmpeg_args``). Raises FFmpegError / Cancelled."""
     exe = ffmpeg.require()
     dst.parent.mkdir(parents=True, exist_ok=True)
-    args = ffmpeg_args(exe, src, dst, info, quality)
+    args = (build or ffmpeg_args)(exe, src, dst, info, quality)
     proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), text=True,
                             encoding="utf-8", errors="replace")

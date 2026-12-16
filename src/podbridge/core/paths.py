@@ -12,19 +12,9 @@ from pathlib import Path
 _APP_DIR = "PodBridge"
 
 
-def portable_home() -> Path | None:
-    """Portable build: a ``portable.txt`` next to PodBridge.exe keeps settings, library and backups in a
-    ``PodBridgeData`` folder beside it, so the whole folder can live on a USB stick and be deleted to uninstall."""
-    if getattr(sys, "frozen", False):
-        exe_dir = Path(sys.executable).resolve().parent
-        if (exe_dir / "portable.txt").is_file():
-            return exe_dir / "PodBridgeData"
-    return None
-
-
 def _override() -> Path | None:
     value = os.environ.get("PODBRIDGE_HOME")
-    return Path(value).expanduser() if value else portable_home()
+    return Path(value).expanduser() if value else None
 
 
 def _ensure(path: Path) -> Path:

@@ -17,6 +17,32 @@ from podbridge.ui.widgets.basic import card, label
 
 
 class SettingsPage(QWidget):
+    def _fill_destination(self) -> None:
+        """Offer the remembered 'where music goes' choice for the active iPod (only when it has a real choice)."""
+        from podbridge.device_manager.destinations import available_destinations
+        device = self.controller.active_device()
+        options = available_destinations(device) if device is not None else ()
+        self.destination.blockSignals(True)
+        self.destination.clear()
+        self.destination.addItem(tr("settings.dest_ask"), None)
+        names = {"rockbox": "dest.rockbox", "apple": "dest.apple", "both": "dest.both"}
+        for o in options:
+            self.destination.addItem(tr(names[o.value]), o.value)
+        enabled = len(options) > 1
+        if enabled:
+            current = self.controller.ctx.device_config.destination(device.uid)
+            self.destination.setCurrentIndex(max(0, self.destination.findData(current.value if current else None)))
+        self.destination.setEnabled(enabled)
+        self.destination.blockSignals(False)
+
+    def _destination_changed(self, _index: int) -> None:
+        from podbridge.device_manager.destinations import Destination
+        device = self.controller.active_device()
+        if device is None or not self.destination.isEnabled():
+            return
+        value = self.destination.currentData()
+        self.controller.ctx.device_config.set_destination(device.uid, Destination(value) if value else None)
+
     def __init__(self, controller: Controller, on_theme_changed) -> None:
         super().__init__()
         self.controller = controller
@@ -91,6 +117,15 @@ class SettingsPage(QWidget):
         self.split_cue.currentIndexChanged.connect(lambda _i: settings.set("split_cue", self.split_cue.currentData()))
         form.addRow(label(tr("settings.split_cue"), "muted"), self.split_cue)
         form.addRow(label(""), label(tr("settings.split_cue_note"), "muted", wrap=True))
+
+        self.destination = QComboBox()
+        self.destination.currentIndexChanged.connect(self._destination_changed)
+        form.addRow(label(tr("settings.destination"), "muted"), self.destination)
+        self.destination_note = label(tr("settings.destination_note"), "muted", wrap=True)
+        form.addRow(label(""), self.destination_note)
+        controller.active_device_changed.connect(lambda _d: self._fill_destination())
+        controller.devices_changed.connect(self._fill_destination)
+        self._fill_destination()
 
         self.replaygain = QCheckBox(tr("settings.replaygain"))
         self.replaygain.setChecked(bool(settings.get("replaygain")))
