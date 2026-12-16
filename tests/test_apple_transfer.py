@@ -1,7 +1,6 @@
 """Sending music to an iPod with the original Apple firmware (verified copy + iTunesDB update)."""
 
 import dataclasses
-import shutil
 from pathlib import Path
 
 import pytest
@@ -12,7 +11,7 @@ from podbridge.database.db import Database
 from podbridge.device_manager.identify import identify_device
 from podbridge.device_manager.providers import create_simulated_ipod
 from podbridge.music_library.scanner import scan_paths
-from podbridge.transfer_queue.apple import AppleItem, execute_apple, plan_apple
+from podbridge.transfer_queue.apple import execute_apple, plan_apple
 
 SAMPLE = Path(__file__).parent / "data" / "itunesdb_5g_sample.bin"
 
@@ -28,14 +27,14 @@ def _db(tmp_path):
     return Database(tmp_path / "lib.sqlite")
 
 
-def test_plan_converts_lossless_copies_m4a_and_skips_lossy(tmp_path, make_audio):
+def test_plan_converts_lossless_and_copies_m4a_and_mp3(tmp_path, make_audio):
     src = tmp_path / "src" / "Artist" / "Album"
     make_audio(src / "01 One.flac", "flac", {"title": "One", "artist": "Artist", "album": "Album", "track": "1"})
     make_audio(src / "02 Two.m4a", "m4a-alac", {"title": "Two", "artist": "Artist", "album": "Album", "track": "2"})
     make_audio(src / "03 Three.mp3", "mp3", {"title": "Three", "artist": "Artist", "album": "Album", "track": "3"})
     items = plan_apple(scan_paths([src.parent.parent]).albums)
     actions = {i.track.path.stem[3:]: i.action for i in items}
-    assert actions == {"One": "alac", "Two": "copy", "Three": "skip"}
+    assert actions == {"One": "alac", "Two": "copy", "Three": "copy"}  # MP3 is copied as is
 
 
 def test_album_is_copied_verified_and_added_to_the_database(tmp_path, make_audio):
@@ -44,27 +43,28 @@ def test_album_is_copied_verified_and_added_to_the_database(tmp_path, make_audio
     for n, name in enumerate(("One", "Two"), 1):
         make_audio(src / f"0{n} {name}.flac", "flac",
                    {"title": name, "artist": "New Artist", "album": "New Album", "track": f"{n}/2", "date": "2001"}, 1.0)
-    make_audio(src / "03 Lossy.mp3", "mp3", {"title": "Lossy", "artist": "New Artist", "album": "New Album"})
+    make_audio(src / "03 Three.mp3", "mp3",
+               {"title": "Three", "artist": "New Artist", "album": "New Album", "track": "3/3", "date": "2001"}, 1.0)
     before = parse_itunesdb((root / "iPod_Control/iTunes/iTunesDB").read_bytes())
     db = _db(tmp_path)
     rep = execute_apple(plan_apple(scan_paths([src.parent.parent]).albums), device, db, CancelToken(),
                         tmp_path / "backups", work_dir=tmp_path / "work")
-    assert (rep.added, rep.converted, len(rep.skipped), rep.failed, rep.db_error) == (2, 2, 1, [], None)
+    assert (rep.added, rep.converted, len(rep.skipped), rep.failed, rep.db_error) == (3, 2, 0, [], None)  # 2 FLAC converted to ALAC + 1 MP3 copied
     assert rep.backup and (rep.backup / "iPod_Control/iTunes/iTunesDB").read_bytes() == SAMPLE.read_bytes()
     after = parse_itunesdb((root / "iPod_Control/iTunes/iTunesDB").read_bytes())
-    assert len(after.tracks) == len(before.tracks) + 2
+    assert len(after.tracks) == len(before.tracks) + 3
     old = {t.id: dataclasses.asdict(t) for t in before.tracks}
     new = [t for t in after.tracks if t.id not in old]
     assert all(dataclasses.asdict(t) == old[t.id] for t in after.tracks if t.id in old)
-    assert sorted(t.title for t in new) == ["One", "Two"] and {t.album for t in new} == {"New Album"}
-    assert sorted(t.track_no for t in new) == [1, 2] and {t.year for t in new} == {2001}
+    assert sorted(t.title for t in new) == ["One", "Three", "Two"] and {t.album for t in new} == {"New Album"}
+    assert sorted(t.track_no for t in new) == [1, 2, 3] and {t.year for t in new} == {2001}
     for t in new:
         f = t.file_path(root)
         assert f is not None and f.is_file() and f.stat().st_size == t.size and t.length_ms == pytest.approx(1000, abs=60)
     # a second run of the same album changes nothing
     again = execute_apple(plan_apple(scan_paths([src.parent.parent]).albums), device, db, CancelToken(),
                           tmp_path / "backups", work_dir=tmp_path / "work2")
-    assert again.added == 0 and again.already_present == 2
+    assert again.added == 0 and again.already_present == 3
     assert len(parse_itunesdb((root / "iPod_Control/iTunes/iTunesDB").read_bytes()).tracks) == len(after.tracks)
 
 

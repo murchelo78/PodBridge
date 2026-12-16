@@ -39,3 +39,8 @@ ReplayGain, album playlists, 5-band Rockbox equalizer (Experimental), MusicBrain
 - 🧪 Remove duplicates with playlist redirect, Sources page + plugins (folder/NAS provider built in)
 - 📅 Next: undo buttons for tag fixes and folder tidy-up (functions exist), preview before tidy-up, installer, Apple DB writing, ArtworkDB, statistics from Apple Play Counts
 - Licensing decided: GPL-3.0-or-later, open source only
+
+## Status as of 0.7 (owner-tested on one iPod Video 5G, Rockbox 4.0 + original Apple firmware)
+- 🧪 Apple firmware writing: music (ALAC/AAC, MP3 copied as is), covers, playlists, removing tracks, video (H.264 .m4v), photos (ithmb + Photo Database) - each with backup, validation, temp+commit and rollback; shown working on the owner's iPod
+- 🧪 Rockbox photos (baseline JPEG in /Photos); Rockbox / Apple firmware tabs on Videos, Photos and Playlists
+- 📅 Next: undo buttons for tag fixes and folder tidy-up, preview before tidy-up, installer, statistics from Apple Play Counts, MP3 VBR test, TV-out photos test

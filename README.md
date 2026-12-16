@@ -3,10 +3,11 @@
 **Plug. Drop. Listen.** A local-first desktop app that replaces iTunes for classic iPods
 (Apple firmware and Rockbox). No account, no telemetry, no ads, works offline.
 
-> **Status: 0.6 - works on the author's iPod Video 5G with Rockbox 4.0 (Windows 11).** Everything marked
-> *Tested* was confirmed by the author on that one device; the rest is marked honestly. Apple-firmware *writing*
-> does not exist. Source files are never modified, but back up your iPod first (PodBridge has a Backup page for
-> the iPod's metadata) and try new features on a few disposable files.
+> **Status: 0.7 - works on the author's iPod Video 5G (Rockbox 4.0 and the original Apple firmware, Windows 11).**
+> Everything marked *Tested* was confirmed by the author on that one device; the rest is marked honestly.
+> Apple-firmware writing (music, covers, playlists, video, photos) is **Experimental**. Source files are never
+> modified, but back up your iPod first (PodBridge has a Backup page for the iPod's metadata) and try new features
+> on a few disposable files.
 
 ## Download (Windows 10/11, no Python needed)
 
@@ -68,9 +69,9 @@ Real screenshots from the author's iPod Video 5G with Rockbox.
 
 ![Device library: songs and action bar](docs/screenshots/device-library-songs.png)
 
-**Apple database (read-only, Experimental)**
+**Apple database (Experimental)**
 
-![Apple database (read-only, Experimental)](docs/screenshots/apple-database.png)
+![Apple database (Experimental)](docs/screenshots/apple-database.png)
 
 **Diagnostics: read-only health check**
 
@@ -106,8 +107,8 @@ Legend: **Tested** = confirmed on real hardware by the owner (one iPod) - **Expe
 | Sources: search a music folder/NAS or trusted plugins and send an album to the iPod | Experimental |
 | Plugins (`BaseAlbumProvider`, user-installed Python files, each approved by hash) | Experimental |
 | Accent colours, dark/light themes | Tested by owner |
-| Send music to the **original Apple firmware**: FLAC/lossless to ALAC, verified copy, `iTunesDB` updated with backup and rollback (audio, covers and removing tracks; asks "Rockbox / Apple / both" per drop, can remember per iPod) | Experimental (one 5G: tracks, albums and covers verified by the owner, including an album sent from the app with its cover; removing tracks, playlists and MP3 files verified on the owner's iPod) |
-| Videos and other lossy formats (Ogg, Opus, WMA) for the Apple firmware; other iPod generations (hash-signed databases); built-in player | **Planned** |
+| Send music to the **original Apple firmware**: FLAC/lossless to ALAC, verified copy, `iTunesDB` updated with backup and rollback (audio, covers, removing tracks, playlists, video and photos; asks "Rockbox / Apple / both" per drop, can remember per iPod) | Experimental (one 5G: tracks, albums and covers verified by the owner, including an album sent from the app with its cover; removing tracks, playlists, MP3 files, video and photos verified on the owner's iPod) |
+| Other lossy formats (Ogg, Opus, WMA) for the Apple firmware; other iPod generations (hash-signed databases); built-in player | **Planned** |
 
 ## Install (Windows 10/11)
 
@@ -153,11 +154,11 @@ metadata Backup/restore, repairing playlists, and Listening Statistics / Wrapped
 ## Known limitations
 
 - Tested on **one** iPod (Video 5G, Rockbox 4.0, Windows 11). Other models are not claimed to work.
-- **Apple firmware support is Experimental (audio and covers, no video).** PodBridge can add lossless music (as ALAC) and AAC/ALAC `.m4a`
+- **Apple firmware support is Experimental (audio, covers, playlists, video, photos).** PodBridge can add lossless music (as ALAC) and AAC/ALAC `.m4a`
   files to the `iTunesDB` of an iPod Video 5G whose database is not hash-signed and already contains at least one
   `.m4a` track. Covers (`ArtworkDB`, 100x100 and 200x200 RGB565 thumbnails) are added when the iPod already has an
   `ArtworkDB` in that format; verified on the owner's iPod, including an album sent from the app. MP3 files are copied as they are (one CBR file verified on
-  the owner's iPod). Ordinary playlists can be created and edited in the Apple database view (verified on the owner's iPod). Videos for the Apple firmware (Videos page, "Send to: Apple firmware") are converted to H.264 `.m4v` and shown under Videos on the iPod (verified on the owner's iPod Video 5G with short clips). Photos (Photos page, two tabs) are Experimental and not yet tried on a real iPod: Rockbox gets 640x480 JPEG files in `/Photos`, the Apple firmware gets a new photo database with thumbnails (iPod Video 5G/5.5G only). No other lossy formats (Ogg, Opus, WMA). Selected tracks can be removed from the Apple database (their audio files are
+  the owner's iPod). Ordinary playlists can be created and edited in the Apple database view (verified on the owner's iPod). Videos for the Apple firmware (Videos page, "Send to: Apple firmware") are converted to H.264 `.m4v` and shown under Videos on the iPod (verified on the owner's iPod Video 5G with short clips). Photos (Photos page, two tabs) are Experimental and verified on the owner's iPod Video 5G (TV out not tried): Rockbox gets 640x480 JPEG files in `/Photos`, the Apple firmware gets a new photo database with thumbnails (iPod Video 5G/5.5G only). No other lossy formats (Ogg, Opus, WMA). Selected tracks can be removed from the Apple database (their audio files are
   deleted too, after a confirmation; the databases and play counts are backed up first and put back on any error); this is
   verified on the owner's iPod. Newer iPods (Classic, Nano 3G+) sign their database and are not supported. Back up first (PodBridge also makes
   a snapshot before every database write).

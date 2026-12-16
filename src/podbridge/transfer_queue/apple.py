@@ -2,7 +2,7 @@
 
 What it does (Experimental; verified on one iPod Video 5G, audio only):
 * lossless sources (FLAC, APE, WavPack, WAV/AIFF, DSD) become ALAC in an .m4a file (16-bit, <= 48 kHz); AAC/ALAC
-  .m4a files are copied unchanged. MP3 and other lossy formats are NOT supported yet and are reported as skipped;
+  .m4a files are copied unchanged. MP3 is copied unchanged (CBR verified on hardware, VBR untested); other lossy formats are skipped;
 * each file gets an iTunes-style name (iPod_Control/Music/Fxx/ABCD.m4a), is written to a temp name, read back and
   SHA-256 verified, then renamed; nothing existing is overwritten;
 * only after every file is verified is the database updated: backup first, new database written to a temp file,

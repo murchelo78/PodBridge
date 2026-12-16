@@ -10,7 +10,6 @@ from podbridge.apple_firmware import dbplaylist
 from podbridge.core import paths as app_paths
 from podbridge.localization.i18n import tr
 from podbridge.playlists import device_playlists as dp
-from podbridge.playlists.m3u import PlaylistEntry
 from podbridge.ui.controller import Controller
 from podbridge.ui.formatting import format_duration
 from podbridge.ui.widgets.basic import fit_button, label
@@ -227,7 +226,7 @@ class PlaylistsPage(QWidget):
 
     # ---- actions
     def _new(self) -> None:
-        device = self._device()
+        self._device()
         system = self.tabs.current
         name = self.ask_name()
         if not name:

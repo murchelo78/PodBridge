@@ -8,7 +8,7 @@ from podbridge.device_manager.identify import identify_device
 from podbridge.device_manager.library import scan_device_library
 from podbridge.device_manager.providers import create_simulated_ipod
 from podbridge.metadata import device_tags, enrich
-from podbridge.metadata.musicbrainz import Candidate, MusicBrainz
+from podbridge.metadata.musicbrainz import Candidate
 
 
 @pytest.fixture
@@ -109,7 +109,7 @@ def test_cue_fills_missing_tags_offline(tmp_path, make_audio):
 
 def test_correction_does_not_swap_versions_or_editions():
     from pathlib import Path
-    from podbridge.metadata.enrich import Candidate, TrackQuery, build_correction
+    from podbridge.metadata.enrich import TrackQuery, build_correction
 
     def q(**kw):
         base = dict(path=Path("x.flac"), fingerprint="x", title=None, artist="Captain Hollywood Project", album="Love Is Not Sex",

@@ -1,1 +1,1 @@
-"""Phase 7 (database backups are required from Phase 3). NOT IMPLEMENTED."""
+"""Lightweight backup and restore of critical iPod metadata (never music files)."""

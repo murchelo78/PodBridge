@@ -1,6 +1,5 @@
 """Photos for Rockbox iPods."""
 
-import pytest
 from PIL import Image
 
 from podbridge.core.tasks import CancelToken

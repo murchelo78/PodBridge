@@ -1,6 +1,8 @@
 # Changelog
-## 0.6.0 - unreleased
+## 0.7.0 - Apple firmware, Photos, system tabs
 
+- Maintenance: version number is now correct everywhere (it said 0.1.0), package descriptions match what is implemented, a duplicated block in Wrapped was removed, the CUE-split progress shows the right album, unused imports removed.
+- Tests run on GitHub for every push and pull request (lint for real errors + pytest); UI tests no longer depend on running as administrator.
 - Experimental: **Photos** (new page). Rockbox tab: pictures are fitted inside 640x480, rotated by their EXIF tag and saved as baseline JPEG in `/Photos` with verification, never overwriting (for Rockbox's Image Viewer); photos can be deleted from the page. Apple firmware tab (iPod Video 5G/5.5G only): PodBridge makes the four thumbnail sizes the original firmware uses (50x41, 130x88, 320x240 RGB565 and 720x480 UYVY for TV out) and writes them into `Photos/Thumbs/F10xx_1.ithmb` plus a new `Photos/Photo Database` (backup first, temp files, re-read check, rollback; a database that PodBridge did not write is left alone). The format follows the public description of the format, not a real file. Verified on the owner's iPod Video 5G (Rockbox photos open in the Image Viewer; Apple firmware shows the thumbnails in the Photos menu and opens a photo full screen); TV out was not tried. Deleting a photo removes it from the database; its thumbnail space stays unused.
 - Playlists page shows the playlists of one system per tab; on the Apple tab ordinary playlists can be created (with their first tracks), extended, reordered, shortened and deleted.
 - Device library, Apple database view: the Rockbox-file tools (tag check, duplicates, CUE split) are hidden there.
@@ -12,6 +14,9 @@
 - Experimental: **MP3 for the Apple firmware**: MP3 files are copied as they are (no conversion). One CBR file verified on the owner's iPod Video 5G; VBR untested.
 - Experimental: **Remove tracks from the Apple database** (Device library > Apple database > "Delete from iPod…"). Cleans the track list, every playlist, the album entry, the master playlist's sort and jump tables, the artwork database and the `Play Counts` entry, then deletes the audio files that no other track uses; backup first, temp files, verification and rollback; asks for confirmation. Verified on the owner's iPod Video 5G. Thumbnail slots of removed covers stay unused in the `.ithmb` files.
 - Experimental: **Apple firmware support (audio and covers)**. Dropping music onto an iPod that has both Rockbox and the original firmware asks where it should go (Rockbox / Apple firmware / both, optionally remembered per iPod and changeable in Settings). For the Apple firmware lossless files are converted to ALAC, copied with SHA-256 verification into `iPod_Control/Music`, and added to `iTunesDB` (backup first, temp file, comparison with the old database, rollback). Verified on one iPod Video 5G (one track, then a 12-track album). Covers: pictures from the tags or the album folder go into `ArtworkDB` / `F1028_1.ithmb` / `F1029_1.ithmb` (appended, never rewritten; stale cover links in old tracks are reset so no track shows another's cover); if the iPod has no artwork database in the known format the music is still added and PodBridge says covers were skipped. Verified on one iPod Video 5G: two albums by hand-applying the same code, then an album sent from the app with its cover. Not yet: video, other lossy formats, hash-signed databases (Classic, Nano 3G+).
+
+## 0.6.0
+
 - Experimental: Sources page — search albums in a music folder/NAS or trusted plugins and send one to the iPod through the normal import pipeline (tags, cover, ReplayGain). Not yet hardware-tested.
 - Device library: Albums (cover grid), Artists, Songs, Apple database views; remove duplicates / delete selected from the iPod (with confirmation).
 - Transfers no longer create a second copy of a source already sent to another folder.

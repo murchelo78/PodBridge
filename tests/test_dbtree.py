@@ -1,7 +1,6 @@
 """Round-trip tests for the lossless iTunesDB tree. Synthetic data only (no real device data in the repo)."""
 
 import struct
-from pathlib import Path
 
 import pytest
 

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSize, QSortFilterProxyModel, Qt, QTimer
@@ -11,7 +10,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayou
                                QStackedWidget, QTableView, QVBoxLayout, QWidget)
 
 from podbridge.apple_firmware import dbplaylist
-from podbridge.apple_firmware.itunesdb import AppleDB, AppleTrack
+from podbridge.apple_firmware.itunesdb import AppleTrack
 from podbridge.device_manager.cleanup import find_duplicates
 from podbridge.device_manager.albums import album_artist, album_dir, find_cover
 from podbridge.device_manager.library import DeviceTrack

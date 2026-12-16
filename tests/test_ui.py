@@ -176,7 +176,8 @@ def test_split_by_cue_from_device_library(window):
     page = next(win.stack.widget(i) for i in range(win.stack.count()) if isinstance(win.stack.widget(i), DeviceLibraryPage))
     page.choose_cue_albums = lambda images: (images, True)
     page._split_cue()
-    assert pump(app, lambda: (folder / "02 - B.flac").is_file() and not (folder / "image.flac").exists(), timeout=30)
+    assert pump(app, lambda: (folder / "02 - B.flac").is_file() and not (folder / "image.flac").exists()
+                and not (folder / "image.cue").exists(), timeout=30)
     assert not (folder / "image.cue").exists()
 
 
@@ -312,7 +313,6 @@ def test_delete_selected_tracks_from_the_apple_database_view(window):
 def test_apple_playlists_create_add_rename_delete_from_the_apple_view(window):
     from pathlib import Path
 
-    from PySide6.QtCore import Qt
 
     from podbridge.ui.pages.device_library_page import DeviceLibraryPage
     app, ctx, win, controller = window
