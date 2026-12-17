@@ -140,6 +140,18 @@ def _same_tracks(a, b) -> bool:
     return dataclasses.asdict(a) == dataclasses.asdict(b)
 
 
+def _replace_with_retry(tmp: Path, live: Path, attempts: int = 5) -> None:
+    """os.replace, retried briefly: on Windows an antivirus or indexer may hold the file open for a moment."""
+    for n in range(attempts):
+        try:
+            os.replace(tmp, live)
+            return
+        except PermissionError:
+            if n == attempts - 1:
+                raise
+            time.sleep(0.2 * (n + 1))
+
+
 def _swap(live: Path, data: bytes, original: bytes) -> None:
     """Replace ``live`` by ``data`` through a temp file, verifying before and after. Raises on any doubt."""
     tmp = live.with_name(live.name + ".podbridge-tmp")
@@ -152,7 +164,7 @@ def _swap(live: Path, data: bytes, original: bytes) -> None:
             raise OSError(f"verification failed: {live.name} read back from the iPod differs")
         if live.read_bytes() != original:
             raise OSError(f"{live.name} changed on the iPod while PodBridge was working; nothing was written")
-        os.replace(tmp, live)
+        _replace_with_retry(tmp, live)
         if live.read_bytes() != data:
             raise OSError(f"verification failed after replacing {live.name}")
     finally:

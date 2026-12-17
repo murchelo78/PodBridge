@@ -24,7 +24,17 @@ def pump(app, cond, timeout=10.0):
         if cond():
             return True
         time.sleep(0.01)
+
     return False
+
+
+def _db_tracks(db_file) -> int:
+    """Track count of an iTunesDB that a worker may be swapping right now (Windows then denies access)."""
+    from podbridge.apple_firmware.itunesdb import parse_itunesdb
+    try:
+        return len(parse_itunesdb(db_file.read_bytes()).tracks)
+    except PermissionError:
+        return -1
 
 
 @pytest.fixture
@@ -237,14 +247,14 @@ def test_drop_asks_where_music_goes_and_remembers_apple(window, tmp_path, make_a
 
     win.choose_destination = fake_choose
     controller.import_paths([tmp_path / "in"])
-    assert pump(app, lambda: len(parse_itunesdb(db_file.read_bytes()).tracks) == before + 2, timeout=60)
+    assert pump(app, lambda: _db_tracks(db_file) == before + 2, timeout=60)
     assert asked and Destination.BOTH in asked[0]
     assert ctx.device_config.destination(device.uid) is Destination.APPLE  # remembered
     assert not list(device.mount_point.rglob("*S1.flac"))  # nothing went to the Rockbox folders
     asked.clear()  # second drop of the same album: no question now, and no duplicates
     controller.import_paths([tmp_path / "in"])
     pump(app, lambda: False, timeout=4)
-    assert not asked and len(parse_itunesdb(db_file.read_bytes()).tracks) == before + 2
+    assert not asked and _db_tracks(db_file) == before + 2
 
 
 @pytest.mark.skipif(__import__("shutil").which("ffmpeg") is None, reason="FFmpeg required")
@@ -270,7 +280,7 @@ def test_cue_image_is_always_split_for_the_apple_firmware(window, tmp_path):
     asked = []
     win.choose_cue_mode = lambda count: asked.append(count) or ("copy", False)  # would produce one huge track
     controller.import_paths([tmp_path / "in"])
-    assert pump(app, lambda: len(parse_itunesdb(db_file.read_bytes()).tracks) == before + 2, timeout=60)
+    assert pump(app, lambda: _db_tracks(db_file) == before + 2, timeout=60)
     titles = sorted(t.title for t in parse_itunesdb(db_file.read_bytes()).tracks[before:])
     assert titles == ["A", "B"] and not asked
 
@@ -305,7 +315,7 @@ def test_delete_selected_tracks_from_the_apple_database_view(window):
     asked = []
     page.confirm = lambda text: asked.append(text) or True
     page._delete_selected()
-    assert pump(app, lambda: len(parse_itunesdb(db_file.read_bytes()).tracks) == len(before.tracks) - 1, timeout=20)
+    assert pump(app, lambda: _db_tracks(db_file) == len(before.tracks) - 1, timeout=20)
     assert asked and not victim_file.exists()
     assert victim.id not in {t.id for t in parse_itunesdb(db_file.read_bytes()).tracks}
 
@@ -378,7 +388,7 @@ def test_videos_are_sent_to_the_apple_database_when_chosen(window, tmp_path):
     assert "apple" in options
     ctx.settings.set("video_destination", "apple")
     controller.send_videos([src])
-    assert pump(app, lambda: len(parse_itunesdb(db_file.read_bytes()).tracks) == before + 1, timeout=60)
+    assert pump(app, lambda: _db_tracks(db_file) == before + 1, timeout=60)
 
 
 def test_apple_videos_are_listed_and_can_be_deleted_on_the_videos_page(window):
@@ -413,7 +423,7 @@ def test_apple_videos_are_listed_and_can_be_deleted_on_the_videos_page(window):
     asked = []
     page.confirm = lambda text: asked.append(text) or True
     page._delete()
-    assert pump(app, lambda: len(parse_itunesdb(db_file.read_bytes()).tracks) == before - 1, timeout=20)
+    assert pump(app, lambda: _db_tracks(db_file) == before - 1, timeout=20)
     assert asked
     assert pump(app, lambda: not movie.exists(), timeout=20)
 
@@ -441,7 +451,7 @@ def test_album_from_a_source_asks_for_the_destination_even_when_one_is_remembere
 
     win.choose_destination = fake_choose
     controller.import_paths([tmp_path / "in"])  # a normal import: the remembered answer is used silently
-    assert pump(app, lambda: len(parse_itunesdb(db_file.read_bytes()).tracks) == before + 1, timeout=60)
+    assert pump(app, lambda: _db_tracks(db_file) == before + 1, timeout=60)
     assert not asked
     controller.import_paths([tmp_path / "in"], ask_destination=True)  # what a source download does
     assert pump(app, lambda: bool(asked), timeout=30)
