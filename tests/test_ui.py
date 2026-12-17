@@ -24,7 +24,6 @@ def pump(app, cond, timeout=10.0):
         if cond():
             return True
         time.sleep(0.01)
-
     return False
 
 
